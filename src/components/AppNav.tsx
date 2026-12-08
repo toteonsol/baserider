@@ -164,6 +164,15 @@ export default function AppNav({
           >
             <Icon name="lab" size={13} /> {tr("Guide")}
           </a>
+          <a
+            href="https://github.com/toteonsol/baserider"
+            target="_blank"
+            rel="noreferrer"
+            className="display flex min-h-[32px] flex-1 items-center justify-center border border-steel text-[11px] font-bold uppercase tracking-wide text-flat transition hover:border-sky hover:text-sky"
+            title="the source code · AGPL-3.0"
+          >
+            Code
+          </a>
         </div>
       )}
       {showHelp && (
