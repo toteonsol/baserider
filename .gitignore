@@ -1,0 +1,14 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+.wrangler
+.DS_Store
+PLAN.md
+.claude/
+data/
+relay/node_modules/
