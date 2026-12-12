@@ -30,6 +30,8 @@ import { fetchStreak } from "@/lib/game/backend";
 import { inviteLink, myCode } from "@/lib/game/referral";
 import { useWallet } from "@/lib/wallet/base";
 import { usd } from "@/lib/fmt";
+import { parseChallenge, type Challenge } from "@/lib/game/challenge";
+import { ChallengeBanner } from "./ChallengeCard";
 
 // the worlds are heavy (three.js); load each only when it opens
 const ThreeRide = dynamic(() => import("./ThreeRide"), { ssr: false });
@@ -51,6 +53,7 @@ export function Game() {
   const [stats, setStats] = useState<Career | null>(null);
   const [streak, setStreak] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
   const bridge = useLiveBridge(asset);
   const wallet = useWallet();
   useOpportunities();
@@ -58,6 +61,12 @@ export function Game() {
   useEffect(() => {
     const read = () => setStats(career());
     read();
+    // a friend's practice challenge link: strict parse, preselect its market
+    const ch = parseChallenge(location.search);
+    if (ch) {
+      setChallenge(ch);
+      setAsset(ch.stock);
+    }
     void fetchStreak().then(setStreak);
     try {
       setIntro(!localStorage.getItem("br-intro"));
@@ -143,6 +152,7 @@ export function Game() {
           <ThreeRide
             {...common}
             world="base"
+            challenge={challenge}
             onGoLive={() => {
               setWorld(null);
               go("trade");
@@ -223,13 +233,13 @@ export function Game() {
                 <span className="br-grad">Ride it on Base.</span>
               </h1>
               <p className="mx-auto mt-4 max-w-[440px] text-center text-[13.5px] leading-relaxed text-flat min-[900px]:max-w-[560px] min-[900px]:text-[16px] [text-shadow:_0_1px_8px_rgba(0,0,0,0.95)]">
-                A racing, surfing and rhythm game on live tokenized stock prices. Practice with no wallet. Live, the right lane <span className="text-bone">buys a small capped amount</span> and
-                centre or left <span className="text-bone">sells it back</span>, signed by <span className="text-papaya">your own wallet</span>. Spot only, no short.{" "}
+                Race the live stock market on Base. <span className="text-bone">Practice free</span>, then <span className="text-papaya">challenge a friend</span> on the same stock, right now.{" "}
                 <a href="/about" className="text-sky underline underline-offset-2">
                   how it works →
                 </a>
               </p>
 
+              {challenge && <ChallengeBanner challenge={challenge} onRide={() => setWorld("ride")} />}
               {intro && (
                 <div className="gp-e2 relative mx-auto mt-6 w-full max-w-[560px] overflow-hidden border-2 border-steel bg-ink-soft/80 text-left" role="region" aria-label="new here">
                   <div className="checker h-[6px] w-full opacity-80" aria-hidden />

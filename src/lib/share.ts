@@ -171,6 +171,32 @@ export function postToX(headline: string, points: number, _volumeUsd: number, li
   );
 }
 
+/** Prefilled X post for a practice challenge: the caller writes the text. */
+export function postChallengeToX(text: string, link: string) {
+  window.open(
+    `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(link)}`,
+    "_blank",
+  );
+}
+
+/** Native share sheet where there is one, else copy. Resolves "shared" | "copied" | "failed". */
+export async function shareLink(url: string, text: string): Promise<"shared" | "copied" | "failed"> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.share && matchMedia("(pointer: coarse)").matches) {
+      await navigator.share({ text, url });
+      return "shared";
+    }
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError") return "failed";
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    return "copied";
+  } catch {
+    return "failed";
+  }
+}
+
 /* ── 🎬 AUTO-HIGHLIGHTS · the moment clips itself ─────────────────────────
    A rider mid-passenger (or mid-stream) is not going to reach for a record
    button before a portal chain lands — the clip has to already exist. Two

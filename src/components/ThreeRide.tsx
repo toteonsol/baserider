@@ -31,6 +31,8 @@ import { bumpBounty } from "@/lib/game/bounties";
 import { submitRide, fetchPercentile, fetchStreak, fetchTop } from "@/lib/game/backend";
 import RiderHub from "./RiderHub";
 import { inviteLink } from "@/lib/game/referral";
+import { ChallengeCard } from "./ChallengeCard";
+import type { Challenge } from "@/lib/game/challenge";
 
 /** Career-volume clubs · the progression ladder. Crossing one mid-ride is a
  *  celebrated moment; the HUD always shows the road to the next. */
@@ -528,6 +530,7 @@ export default function ThreeRide({
   armed = false,
   mode = "turbo",
   world = "base",
+  challenge = null,
 }: {
   onExit: () => void;
   /** leaves the ride and lands in the cockpit, ready to arm. A free lap that
@@ -557,6 +560,8 @@ export default function ThreeRide({
   mode?: "cruise" | "turbo" | "passenger";
   /** which DEX world we're riding · sets the planet's atmosphere. */
   world?: WorldId;
+  /** an incoming practice challenge (from a ?vs= link) to score against */
+  challenge?: Challenge | null;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState({
@@ -4084,6 +4089,7 @@ export default function ThreeRide({
                 <b className="text-chart">That was practice.</b> No money moved.
               </div>
             )}
+            {!over.live && !overArmed && <ChallengeCard points={over.points} stock={getRideAsset()} challenge={challenge} />}
             {pct != null && (
               <div className="mt-2 text-[12px] font-bold text-sky">
                 better than {pct}% of rides today
