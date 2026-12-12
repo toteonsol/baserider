@@ -10,8 +10,9 @@
     "typecheck": "tsc --noEmit",
     "verify:engine": "tsx scripts/verify-engine.mts",
     "verify:challenge": "tsx scripts/verify-challenge.mts",
-    "verify": "npm run verify:engine && npm run verify:challenge",
-    "verify:quotes": "tsx scripts/verify-quotes.mts"
+    "verify": "npm run verify:engine && npm run verify:challenge && npm run verify:cup",
+    "verify:quotes": "tsx scripts/verify-quotes.mts",
+    "verify:cup": "tsx scripts/verify-cup.mts"
   },
   "dependencies": {
     "framer-motion": "^12.40.0",
