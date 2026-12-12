@@ -9,7 +9,8 @@ import dynamic from "next/dynamic";
 import AppNav, { MobileTabs, type AppTab } from "./AppNav";
 import Logomark from "./brand/Logomark";
 import Icon from "./brand/Icon";
-import HeroCar from "./HeroCar";
+import { StockHero } from "./StockHero";
+import { setRideAsset } from "@/lib/game/liveFeed";
 import GamePicker, { type GameKey } from "./GamePicker";
 import { Cartridges, DailySet } from "./ArcadeCards";
 import RiderHubPanel from "./RiderHub";
@@ -19,7 +20,6 @@ import { Logbook } from "./Logbook";
 import { ReceiptSheet } from "./ReceiptSheet";
 import { RadioBell, RadioToasts } from "./PitRadio";
 import { LiveChip } from "./LiveChip";
-import { PitWall } from "./PitWall";
 import { Roadmap } from "./Roadmap";
 import { useOpportunities } from "@/lib/useOpportunities";
 import { radio } from "@/lib/radio";
@@ -123,13 +123,6 @@ export function Game() {
     if (!bridge.armed) setAsset(a);
     go("trade");
   };
-  // "switch" from the pit wall: mid-ride it ends the ride first (flattening), then switches
-  const switchRoad = async (a: string) => {
-    if (bridge.armed) await bridge.disarm();
-    setAsset(a);
-    radio({ kind: "tip", tone: "info", title: `Switched to ${a}`, body: "Go live again from Trade, or keep riding practice on the new road." });
-  };
-
   /* ── a world is open: it owns the screen ── */
   if (world) {
     const common = {
@@ -156,10 +149,7 @@ export function Game() {
         {world === "surfer" && <SurfRide {...common} />}
         {world === "pulse" && <PulseRide {...common} />}
         <LiveChip bridge={bridge} asset={asset} onRide={rideThis} />
-        <div className="pointer-events-none fixed right-3 top-[calc(212px+var(--safe-top))] z-[93] flex flex-col items-end">
-          <PitWall bridge={bridge} asset={asset} onSwitch={(a) => void switchRoad(a)} compact />
-        </div>
-        <RadioToasts onRide={rideThis} ridesOnly />
+        {/* stock ride: no market chatter or pit wall over the road; the ride's own feed carries the stock's real numbers */}
       </div>
     );
   }
@@ -181,21 +171,19 @@ export function Game() {
       <header className="flex items-center justify-between px-4 pb-2 pt-[calc(12px+var(--safe-top))] lg:hidden">
         <div className="flex items-center gap-2.5">
           <Logomark size={26} />
-          <span className="display text-[14px] font-black tracking-tight text-bone">
+          <span className="display whitespace-nowrap text-[14px] font-black tracking-tight text-bone">
             BASE <span className="br-grad">RIDER</span>
           </span>
         </div>
         <div className="flex items-center gap-2">
         <RadioBell onRide={rideThis} />
-        <button onClick={() => openMoney("wallet")} className="display flex items-center gap-2 border-2 border-steel px-2.5 py-1.5 text-[11px] font-bold uppercase text-bone">
-          <span className={`h-2 w-2 rounded-full ${wallet.owner ? "bg-chart" : "bg-steel"}`} />
-          {wallet.owner ? `${usd(wallet.usdc ?? 0)} USDC` : "connect"}
-        </button>
+        <WalletButton onMoney={() => openMoney("wallet")} compact />
         </div>
       </header>
-      {/* desktop: the radio sits top-right of the page */}
-      <div className="fixed right-5 top-4 z-50 hidden lg:block">
+      {/* desktop: the radio and the wallet sit top-right of the page */}
+      <div className="fixed right-5 top-4 z-50 hidden items-center gap-2 lg:flex">
         <RadioBell onRide={rideThis} />
+        <WalletButton onMoney={() => openMoney("wallet")} />
       </div>
       <RadioToasts onRide={rideThis} />
 
@@ -217,24 +205,18 @@ export function Game() {
           <div className="relative w-full px-4 pt-2">
             <PitLane />
             <div className="relative mx-auto w-full max-w-[440px] min-[900px]:max-w-[720px]">
-              <HeroCar />
-              <div className="mx-auto mb-4 flex w-fit items-center gap-2 border border-steel px-3.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-flat min-[900px]:text-[11.5px]">
-                Base · tokenized stocks · your own wallet
-              </div>
-              <h1 className="display text-center text-[34px] font-black uppercase leading-[1.04] tracking-tight text-bone min-[900px]:text-[58px] [text-shadow:_0_2px_12px_rgba(0,0,0,0.9)]">
-                Drive the market.
-                <br />
-                <span className="br-grad">Ride it on Base.</span>
-              </h1>
-              <p className="mx-auto mt-4 max-w-[440px] text-center text-[13.5px] leading-relaxed text-flat min-[900px]:max-w-[560px] min-[900px]:text-[16px] [text-shadow:_0_1px_8px_rgba(0,0,0,0.95)]">
-                Ride a <span className="text-bone">live stock</span> on Base, then <span className="text-papaya">challenge a friend</span> on the same stock, right now.{" "}
-                <a href="/about" className="text-sky underline underline-offset-2">
-                  how it works →
-                </a>
-              </p>
+              <StockHero
+                onRideStock={(st) => {
+                  if (bridge.armed) return go("trade");
+                  setAsset(st);
+                  setRideAsset(st);
+                  setWorld("ride");
+                }}
+              />
 
               {challenge && <ChallengeBanner challenge={challenge} onRide={() => setWorld("ride")} />}
               <HowItWorks
+                connected={!!wallet.owner}
                 onRide={() => {
                   closeIntro();
                   setPicker(true);
@@ -391,12 +373,43 @@ export function Game() {
   );
 }
 
+/** the wallet is the showcase: Connect wallet, then short address and USDC on Base */
+function WalletButton({ onMoney, compact = false }: { onMoney: () => void; compact?: boolean }) {
+  const w = useWallet();
+  if (w.owner) {
+    return (
+      <button
+        onClick={onMoney}
+        className={`display flex items-center whitespace-nowrap border-2 border-[#0052FF] bg-[#0052FF]/10 font-bold uppercase text-bone hover:bg-[#0052FF]/25 ${compact ? "gap-1.5 px-2 py-1.5 text-[10px]" : "gap-2 px-2.5 py-1.5 text-[11px]"}`}
+        title="your wallet on Base"
+        data-testid="wallet-button"
+      >
+        <span className="h-2 w-2 rounded-full bg-chart" />
+        <span className="font-telemetry normal-case text-flat">{compact ? `${w.owner.slice(0, 4)}..${w.owner.slice(-2)}` : `${w.owner.slice(0, 6)}...${w.owner.slice(-4)}`}</span>
+        <span className="tabular-nums">{w.usdc == null ? "reading" : compact ? `${w.usdc.toFixed(2)} USDC` : `${usd(w.usdc)} USDC`}</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      onClick={() => (w.hasWallet ? void w.connect() : onMoney())}
+      disabled={!!w.busy}
+      className="display flex items-center gap-2 whitespace-nowrap border-2 border-[#0052FF] bg-[#0052FF] px-3 py-1.5 text-[11px] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85 disabled:opacity-60"
+      data-testid="wallet-button"
+    >
+      {w.busy ? "connecting" : "Connect wallet"}
+    </button>
+  );
+}
+
 /** the whole story in three numbered steps · one primary move */
-function HowItWorks({ onRide, onLive }: { onRide: () => void; onLive: () => void }) {
+function HowItWorks({ connected, onRide, onLive }: { connected: boolean; onRide: () => void; onLive: () => void }) {
   const steps: [Parameters<typeof Icon>[0]["name"], string, string][] = [
     ["arcade", "Ride a live stock", "Pick a tokenized stock. Its live price drives the road. No wallet needed."],
     ["flag", "Dare a friend", "Send your score. They race the same stock, right now."],
-    ["shield", "Go live with your wallet", "When you are ready, connect your own wallet and add USDC on Base. Your lane then buys or sells small, capped amounts. Not for US users."],
+    connected
+      ? ["shield", "You're connected", "Pick Live and your lane trades: it buys or sells small, capped amounts with your USDC on Base. Not for US users."]
+      : ["shield", "Go live with your wallet", "When you are ready, connect your own wallet and add USDC on Base. Your lane then buys or sells small, capped amounts. Not for US users."],
   ];
   return (
     <div className="gp-e2 relative mx-auto mt-6 w-full max-w-[560px] overflow-hidden border-2 border-steel bg-ink-soft/80 text-left" role="region" aria-label="how it works" data-testid="how-it-works">
