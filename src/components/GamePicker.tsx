@@ -22,6 +22,7 @@ const GAMES: {
   line: string;
   best: string;
   shot: string;
+  soon?: boolean;
 }[] = [
   {
     key: "ride",
@@ -38,6 +39,7 @@ const GAMES: {
     line: "Carve the live price swell. The lip buys, the line and trough sell back.",
     best: "best for: reading momentum",
     shot: "/game/surf3d.jpg",
+    soon: true,
   },
   {
     key: "pulse",
@@ -46,6 +48,7 @@ const GAMES: {
     line: "The rhythm tunnel. Its tempo follows the pool's live flow.",
     best: "best for: hands-on sessions",
     shot: "/game/pulse3d.jpg",
+    soon: true,
   },
 ];
 
@@ -77,7 +80,7 @@ export default function GamePicker({
               Pick your ride
             </h2>
             <p className="mt-2 max-w-[620px] text-[12.5px] leading-snug text-flat">
-              Three worlds, one engine. Same rules in each, and they share your points.{" "}
+              Ride is open now. Surfer and Pulse arrive soon on the same engine, with the same rules and shared points.{" "}
               <b className="text-bone">
                 {armed ? "You are live, so lane changes ask your wallet for real swaps." : "Practice is free and needs no wallet."}
               </b>
@@ -95,8 +98,10 @@ export default function GamePicker({
           {GAMES.map((g, i) => (
             <button
               key={g.key}
-              onClick={() => onPick(g.key)}
-              className={`group relative min-h-[210px] overflow-hidden text-left transition ${
+              onClick={() => !g.soon && onPick(g.key)}
+              disabled={g.soon}
+              aria-disabled={g.soon}
+              className={`group relative ${g.soon ? "cursor-default grayscale-[60%]" : ""} min-h-[210px] overflow-hidden text-left transition ${
                 i < GAMES.length - 1 ? "border-b-2 border-dashed border-hairline min-[1000px]:border-b-0 min-[1000px]:border-r-2" : ""
               } ${i === 1 ? "min-[720px]:border-b-2 min-[1000px]:border-b-0" : ""}`}
             >
@@ -117,6 +122,11 @@ export default function GamePicker({
               <span aria-hidden className="display absolute left-4 top-3 text-[28px] font-black leading-none text-bone/40">
                 {g.no}
               </span>
+              {g.soon && (
+                <span className="display absolute right-4 top-3 border border-papaya bg-ink/80 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-papaya">
+                  Coming soon
+                </span>
+              )}
               <span className="absolute inset-x-0 bottom-0 flex flex-col gap-1 px-4 pb-4">
                 <span className="display text-[17px] font-bold uppercase tracking-wide text-bone">
                   {g.title}
@@ -125,9 +135,9 @@ export default function GamePicker({
                 <span className="display mt-1 text-[9.5px] font-bold uppercase tracking-[0.12em] text-papaya">
                   {g.best}
                 </span>
-                <span className="display mt-2 w-fit bg-papaya px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-white opacity-0 transition group-hover:opacity-100">
+                {!g.soon && <span className="display mt-2 w-fit bg-papaya px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-white opacity-0 transition group-hover:opacity-100">
                   ▶ drive this
-                </span>
+                </span>}
               </span>
             </button>
           ))}
