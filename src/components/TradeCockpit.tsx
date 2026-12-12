@@ -169,7 +169,7 @@ export function TradeCockpit({
                 ● go live · pick a world
               </button>
               <button onClick={onRide} className="gp-btn display border-2 border-steel px-4 py-3.5 text-[12px] font-bold uppercase tracking-wide text-flat hover:border-papaya hover:text-papaya">
-                ▶ free lap first
+                ▶ ride first, no wallet
               </button>
             </div>
             <p className="mt-3 text-[11px] text-flat-dim">Live trading is not available to users in the United States.</p>

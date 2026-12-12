@@ -95,20 +95,64 @@ function Card({ n, onRide }: { n: Notice; onRide?: (asset: string) => void }) {
 /** Pop-ups for fresh notices, over any screen (including a world). */
 export function RadioToasts({ onRide, ridesOnly = false }: { onRide: (asset: string) => void; ridesOnly?: boolean }) {
   const [live, setLive] = useState<Notice[]>([]);
+  // home: market chatter waits until the rider has scrolled past the hero and the
+  // "how it works" block, so it never covers them. Other tabs: after 8s.
+  const [ready, setReady] = useState(ridesOnly);
+  const [held, setHeld] = useState<Notice | null>(null);
   useEffect(() => {
+    if (ridesOnly) return;
+    let timed = false;
+    const check = () => {
+      const block = document.querySelector("[data-testid='how-it-works']");
+      if (block) setReady(block.getBoundingClientRect().bottom < window.innerHeight - 260);
+      else setReady(timed);
+    };
+    const t = setTimeout(() => {
+      timed = true;
+      check();
+    }, 8000);
+    window.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("scroll", check);
+      window.removeEventListener("resize", check);
+    };
+  }, [ridesOnly]);
+  useEffect(() => {
+    const show = (n: Notice) => {
+      // one at a time on home, two mid-ride
+      setLive((l) => [n, ...l].slice(0, ridesOnly ? 2 : 1));
+      setTimeout(() => setLive((l) => l.filter((x) => x.id !== n.id)), 7000);
+    };
     const on = (e: Event) => {
       const n = (e as CustomEvent<Notice>).detail;
       if (ridesOnly && n.kind === "opportunity") return; // mid-ride: no market chatter
-      setLive((l) => [n, ...l].slice(0, 2));
-      setTimeout(() => setLive((l) => l.filter((x) => x.id !== n.id)), 7000);
+      if (!ready) {
+        setHeld(n);
+        return;
+      }
+      show(n);
     };
+    if (ready && held) {
+      show(held);
+      setHeld(null);
+    }
     window.addEventListener("rtn-radio", on);
     return () => window.removeEventListener("rtn-radio", on);
-  }, [ridesOnly]);
-  if (!live.length) return null;
+  }, [ridesOnly, ready, held]);
+  // scrolled back up to the hero: hide pop-ups rather than cover it
+  const shown = ready ? live : [];
+  if (!shown.length) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[calc(56px+var(--safe-top))] z-[97] flex flex-col items-center gap-2 px-3">
-      {live.map((n) => (
+    <div
+      className={
+        ridesOnly
+          ? "pointer-events-none fixed inset-x-0 top-[calc(56px+var(--safe-top))] z-[97] flex flex-col items-center gap-2 px-3"
+          : "pointer-events-none fixed bottom-[calc(84px+var(--safe-bottom))] right-3 z-[97] flex w-[min(360px,calc(100vw-24px))] flex-col items-end gap-2 lg:bottom-5 lg:right-5"
+      }
+    >
+      {shown.map((n) => (
         <div key={n.id} className="pointer-events-auto w-full max-w-md border-2 border-steel bg-ink-soft/95 shadow-[0_8px_30px_rgba(0,0,0,.5)] backdrop-blur rtn-enter">
           <ul>
             <Card n={n} onRide={onRide} />

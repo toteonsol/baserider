@@ -24,7 +24,7 @@ import { loadGlb, loadGlbWithClips, fitTo, tintBody, tintAll } from "@/lib/game/
 import { loadSky, type SkyName } from "@/lib/game/sky";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { shareCard, ClipRecorder, HighlightRecorder, postToX } from "@/lib/share";
-import { saveRide, coachTip, career, rideNet, type RideRecord } from "@/lib/game/rideLog";
+import { saveRide, coachTip, career, rideNet, computePoints, type RideRecord } from "@/lib/game/rideLog";
 import { Waterfall } from "./viz/Viz";
 import { sfx, music, engine, isMuted, setMuted } from "@/lib/game/sfx";
 import { bumpBounty } from "@/lib/game/bounties";
@@ -32,7 +32,7 @@ import { submitRide, fetchPercentile, fetchStreak, fetchTop } from "@/lib/game/b
 import RiderHub from "./RiderHub";
 import { inviteLink } from "@/lib/game/referral";
 import { ChallengeCard } from "./ChallengeCard";
-import type { Challenge } from "@/lib/game/challenge";
+import { ticker, type Challenge } from "@/lib/game/challenge";
 
 /** Career-volume clubs · the progression ladder. Crossing one mid-ride is a
  *  celebrated moment; the HUD always shows the road to the next. */
@@ -3634,6 +3634,17 @@ export default function ThreeRide({
               <div className="font-telemetry mt-0.5 whitespace-nowrap text-[12px] text-flat min-[640px]:text-[12px]">
                 ◈{hud.coins} · {hud.speed} km/h · ${hud.score.toLocaleString()}
               </div>
+              {challenge && (
+                <div className="font-telemetry mt-1 inline-block whitespace-nowrap rounded border border-sky/70 bg-sky/10 px-1.5 py-0.5 text-[12px] font-bold text-sky" data-testid="challenge-hud">
+                  Target {challenge.pts.toLocaleString("en-US")} · you{" "}
+                  {computePoints({
+                    mode: "3d",
+                    live: false,
+                    sim: { volume: hud.score, coins: hud.coins, dodges: 0, bestStreak: 0, crashes: hud.wrecks },
+                    real: { fills: 0, volume: 0, fees: 0, pnl: 0 },
+                  }).toLocaleString("en-US")}
+                </div>
+              )}
               {hud.ghost != null && (
                 <div className={`font-telemetry mt-0.5 whitespace-nowrap text-[12px] ${hud.ghost > 0 ? "text-lav" : "text-chart"}`}>
                   ghost · {hud.ghost > 0 ? `best +${hud.ghost}m ahead` : `you lead by ${-hud.ghost}m`}
@@ -4137,7 +4148,7 @@ export default function ThreeRide({
             {!over.live && onGoLive && (
               <div className="gp-lit mt-4 border-2 border-papaya bg-ink p-4 text-left">
                 <div className="display text-[12px] font-black uppercase tracking-[0.12em] text-papaya">
-                  that lap was free
+                  ride it live next
                 </div>
                 <p className="mt-1.5 text-[12.5px] leading-snug text-bone">
                   Live, the right lane buys a small capped amount of {getRideAsset()} and centre or left sells it, each
@@ -4220,11 +4231,23 @@ export default function ThreeRide({
       {tut && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/85 p-5 backdrop-blur-sm">
           <div className="w-full max-w-[400px] rounded-xl border border-hairline bg-ink-soft p-5 text-center">
+            {challenge && (
+              <div className="mb-2 rounded-md border border-sky bg-sky/10 px-3 py-1.5 text-[12.5px] font-bold text-sky" data-testid="tut-challenge">
+                Beat {challenge.name}&apos;s {challenge.pts.toLocaleString("en-US")} on {ticker(challenge.stock)}.
+              </div>
+            )}
             <div className="text-lg font-extrabold text-bone">Your lane is your trade.</div>
-            <div className="mt-1 text-[10.5px] leading-snug text-flat">
-              Spot only: there is no short. Live, each swap waits for your wallet, and pause, exit or stop will ask you
-              to sell what the ride bought.
-            </div>
+            {armed ? (
+              <div className="mt-1 text-[10.5px] leading-snug text-flat">
+                Spot only: there is no short. Live, each swap waits for your wallet, and pause, exit or stop will ask you
+                to sell what the ride bought.
+              </div>
+            ) : (
+              <div className="mt-1 text-[11.5px] leading-snug text-flat">
+                Practice: no wallet, no money. Right lane = you hold the stock, left = you sold, centre = cash. Live, each
+                lane change asks your wallet.
+              </div>
+            )}
             <div className="mx-auto mt-3 flex justify-center gap-2">
               <span className="w-24 rounded-md border border-sky bg-sky/20 py-2 text-[12px] font-bold text-sky">
                 ◀ SELL

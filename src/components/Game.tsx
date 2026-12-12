@@ -13,7 +13,6 @@ import HeroCar from "./HeroCar";
 import GamePicker, { type GameKey } from "./GamePicker";
 import { Cartridges, DailySet } from "./ArcadeCards";
 import RiderHubPanel from "./RiderHub";
-import { NowCard } from "./NowCard";
 import { TradeCockpit } from "./TradeCockpit";
 import { MoneyScreen } from "./MoneyScreen";
 import { Logbook } from "./Logbook";
@@ -48,7 +47,6 @@ export function Game() {
   const [asset, setAsset] = useState<string>("TSLAc");
   const [world, setWorld] = useState<GameKey | null>(null);
   const [picker, setPicker] = useState(false);
-  const [intro, setIntro] = useState(false);
   const [hub, setHub] = useState(false);
   const [stats, setStats] = useState<Career | null>(null);
   const [streak, setStreak] = useState(0);
@@ -68,9 +66,6 @@ export function Game() {
       setAsset(ch.stock);
     }
     void fetchStreak().then(setStreak);
-    try {
-      setIntro(!localStorage.getItem("br-intro"));
-    } catch {}
     window.addEventListener("focus", read);
     const launch = () => setPicker(true);
     window.addEventListener("rtn-quick-launch", launch);
@@ -95,7 +90,6 @@ export function Game() {
     go("money");
   };
   const closeIntro = () => {
-    setIntro(false);
     try {
       localStorage.setItem("br-intro", "1");
     } catch {}
@@ -233,71 +227,33 @@ export function Game() {
                 <span className="br-grad">Ride it on Base.</span>
               </h1>
               <p className="mx-auto mt-4 max-w-[440px] text-center text-[13.5px] leading-relaxed text-flat min-[900px]:max-w-[560px] min-[900px]:text-[16px] [text-shadow:_0_1px_8px_rgba(0,0,0,0.95)]">
-                Race the live stock market on Base. <span className="text-bone">Practice free</span>, then <span className="text-papaya">challenge a friend</span> on the same stock, right now.{" "}
+                Ride a <span className="text-bone">live stock</span> on Base, then <span className="text-papaya">challenge a friend</span> on the same stock, right now.{" "}
                 <a href="/about" className="text-sky underline underline-offset-2">
                   how it works →
                 </a>
               </p>
 
               {challenge && <ChallengeBanner challenge={challenge} onRide={() => setWorld("ride")} />}
-              {intro && (
-                <div className="gp-e2 relative mx-auto mt-6 w-full max-w-[560px] overflow-hidden border-2 border-steel bg-ink-soft/80 text-left" role="region" aria-label="new here">
-                  <div className="checker h-[6px] w-full opacity-80" aria-hidden />
-                  <div className="p-4">
-                    <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">New here · the whole idea in three lines</div>
-                    <ol className="mt-2.5 space-y-2">
-                      {(
-                        [
-                          ["arcade", "Play free first.", "No wallet, no money. Steer, carve, hit the beat on a live Base pool price."],
-                          ["shield", "Connect your wallet.", "Your own browser wallet confirms every approval and swap. The app never holds a key."],
-                          ["spark", "Go live small.", "Right lane buys a tokenized stock with USDC, centre or left sells it. Trades can lose money."],
-                        ] as const
-                      ).map(([icon, b, t]) => (
-                        <li key={b} className="flex gap-3">
-                          <span className="grid h-8 w-8 shrink-0 place-items-center border border-steel bg-ink">
-                            <Icon name={icon} size={16} className="text-papaya" />
-                          </span>
-                          <span className="text-[12.5px] leading-snug text-flat">
-                            <b className="text-bone">{b}</b> {t}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                    <div className="mt-3.5 flex flex-wrap gap-2">
-                      <button
-                        onClick={() => {
-                          closeIntro();
-                          setPicker(true);
-                        }}
-                        className="gp-btn gp-btn-primary display border-2 border-papaya bg-papaya px-4 py-2 text-[12px] font-black uppercase tracking-wide text-white"
-                      >
-                        ▶ take a free lap
-                      </button>
-                      <button onClick={closeIntro} className="gp-btn display border-2 border-steel px-4 py-2 text-[12px] font-bold uppercase tracking-wide text-flat hover:text-bone">
-                        got it
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <NowCard
-                onPlay={() => setPicker(true)}
-                onWallet={() => openMoney("wallet")}
-                onTrade={() => go("trade")}
-                onPassenger={() => {
-                  bridge.setMode("passenger");
+              <HowItWorks
+                onRide={() => {
+                  closeIntro();
+                  setPicker(true);
+                }}
+                onLive={() => {
+                  closeIntro();
                   go("trade");
                 }}
               />
-              <div className="mx-auto mt-3 flex w-full max-w-[560px] items-center justify-center">
-                <button
-                  onClick={() => go("trade")}
-                  className="gp-btn display flex items-center gap-2 border-2 border-steel px-4 py-2.5 text-[12px] font-bold uppercase tracking-wide text-flat transition hover:border-papaya hover:text-papaya"
-                >
-                  {bridge.armed ? "● you're live · open the cockpit →" : "have a wallet on Base? go live →"}
-                </button>
-              </div>
+              {bridge.armed && (
+                <div className="mx-auto mt-3 flex w-full max-w-[560px] items-center justify-center">
+                  <button
+                    onClick={() => go("trade")}
+                    className="gp-btn display flex items-center gap-2 border-2 border-chart px-4 py-2.5 text-[12px] font-bold uppercase tracking-wide text-chart transition hover:bg-chart/10"
+                  >
+                    ● you&apos;re live · open the cockpit
+                  </button>
+                </div>
+              )}
 
               {stats && stats.rides > 0 && (
                 <div className="mx-auto mb-2 mt-5 w-full max-w-[560px] border-2 border-steel bg-ink-soft">
@@ -431,6 +387,51 @@ export function Game() {
           onClose={bridge.dismissReceipt}
         />
       )}
+    </div>
+  );
+}
+
+/** the whole story in three numbered steps · one primary move */
+function HowItWorks({ onRide, onLive }: { onRide: () => void; onLive: () => void }) {
+  const steps: [Parameters<typeof Icon>[0]["name"], string, string][] = [
+    ["arcade", "Ride a live stock", "Pick a tokenized stock. Its live price drives the road. No wallet needed."],
+    ["flag", "Dare a friend", "Send your score. They race the same stock, right now."],
+    ["shield", "Go live with your wallet", "When you are ready, connect your own wallet and add USDC on Base. Your lane then buys or sells small, capped amounts. Not for US users."],
+  ];
+  return (
+    <div className="gp-e2 relative mx-auto mt-6 w-full max-w-[560px] overflow-hidden border-2 border-steel bg-ink-soft/80 text-left" role="region" aria-label="how it works" data-testid="how-it-works">
+      <div className="checker h-[6px] w-full opacity-80" aria-hidden />
+      <div className="p-4">
+        <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">How it works</div>
+        <ol className="mt-3 space-y-3">
+          {steps.map(([icon, title, line], i) => (
+            <li key={title} className="flex gap-3">
+              <span className="display grid h-8 w-8 shrink-0 place-items-center border-2 border-papaya bg-ink text-[14px] font-black text-papaya">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="display flex items-center gap-1.5 text-[14px] font-bold text-bone">
+                  {title}
+                  <Icon name={icon} size={14} className="text-flat" />
+                </span>
+                <span className="mt-0.5 block text-[12.5px] leading-snug text-flat">{line}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            onClick={onRide}
+            className="gp-btn gp-btn-primary display w-full border-2 border-papaya bg-papaya px-4 py-3 text-[13px] font-black uppercase tracking-wide text-white min-[480px]:w-auto"
+          >
+            ▶ Start riding
+          </button>
+          <button
+            onClick={onLive}
+            className="gp-btn display w-full border-2 border-steel px-4 py-3 text-[12px] font-bold uppercase tracking-wide text-flat transition hover:border-papaya hover:text-papaya min-[480px]:w-auto"
+          >
+            Set up a live ride
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
