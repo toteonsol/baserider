@@ -26,16 +26,17 @@ export default function About() {
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-[calc(24px+var(--safe-top))]">
       <a href="/" className="label hover:text-lavender">
-        ← Back to the paddock
+        ← Back to Base Rider
       </a>
       <h1 className="font-display mt-4 text-4xl font-bold leading-tight sm:text-5xl">
-        Drive the market.
+        Race real stocks
         <br />
-        <span className="br-grad">Ride it on Base.</span>
+        <span className="br-grad">on Base.</span>
       </h1>
       <p className="mt-4 max-w-2xl text-lg leading-relaxed text-lavender/90">
-        Base Rider is a driving game on live tokenized stock prices. The pool draws the road, the wave and the beat. Practice is free and
-        needs no wallet. Live, the right lane buys TSLAc, GOOGLc, MSTRc or NFLXc with USDC, and centre or left sells it back.
+        Base Rider is a driving game on live tokenized stocks: TSLA, GOOGL, MSTR and NFLX, as TSLAc, GOOGLc, MSTRc and NFLXc on Base.
+        The stock&apos;s live pool draws the road. Riding needs no wallet. Dare a friend to beat your score on the same stock, right now.
+        When you are ready, go live with your own wallet: the right lane buys the stock with USDC, and centre or left sells it back.
       </p>
 
       <Section title="One lane change, end to end">

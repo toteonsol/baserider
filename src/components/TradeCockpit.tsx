@@ -11,7 +11,7 @@ import { STOCK_NAMES, LIFI_DIAMOND, MAX_BUY_USD, SLIPPAGE, addressUrl } from "@/
 import { PoolCard } from "./PoolCard";
 import { PitWall } from "./PitWall";
 import { TxLink } from "./TxLink";
-import { price, signedUsd, usd } from "@/lib/fmt";
+import { signedUsd, usd } from "@/lib/fmt";
 
 export const MARKETS = STOCK_NAMES;
 
@@ -62,11 +62,11 @@ export function TradeCockpit({
     <div className="mx-auto grid w-full max-w-[1100px] gap-4 px-4 pb-28 pt-2 lg:grid-cols-[1fr_340px] lg:pb-8">
       <div className="space-y-4">
         <div>
-          <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">The cockpit · tokenized stocks on Base</div>
+          <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">Go live · tokenized stocks on Base</div>
           <h1 className="display mt-1 text-[26px] font-black uppercase leading-none text-bone min-[900px]:text-[34px]">Pick a stock. Go live.</h1>
           <p className="mt-2 text-[13px] text-flat">
-            Right lane buys a small, capped amount with USDC. Centre and left sell it back. This is spot trading, so there is no short. Your own
-            wallet confirms every swap.
+            Live, your lane trades: the right lane buys a small, capped amount of the stock with USDC on Base, centre and left sell it back.
+            This is spot trading, so there is no short. Your own wallet confirms every swap. Not available to US users.
           </p>
         </div>
 
@@ -80,8 +80,14 @@ export function TradeCockpit({
                 asset === m ? "bg-papaya/15" : "hover:bg-ink-soft"
               } disabled:opacity-60`}
             >
-              <div className={`display text-[14px] font-black ${asset === m ? "text-papaya" : "text-bone"}`}>{m}</div>
-              <div className="font-telemetry text-[12px] text-flat">{pools[m] ? price(pools[m]!.mid) : "…"}</div>
+              <div className={`display text-[15px] font-black ${asset === m ? "text-papaya" : "text-bone"}`}>{m.replace(/c$/, "")}</div>
+              <div className="font-telemetry text-[12.5px] font-bold text-bone">{pools[m] ? `$${pools[m]!.mid.toFixed(2)}` : "reading"}</div>
+              {pools[m] && (
+                <div className={`font-telemetry text-[11px] font-bold ${pools[m]!.move24 >= 0 ? "text-chart" : "text-blood"}`}>
+                  {pools[m]!.move24 >= 0 ? "+" : ""}
+                  {pools[m]!.move24.toFixed(2)}% 24h
+                </div>
+              )}
             </button>
           ))}
         </div>
@@ -93,11 +99,14 @@ export function TradeCockpit({
               <div className="text-[11.5px] leading-snug text-flat">
                 {b.wallet.owner
                   ? `${b.wallet.owner.slice(0, 6)}…${b.wallet.owner.slice(-4)} · ${b.wallet.usdc == null ? "reading" : usd(b.wallet.usdc)} USDC on Base`
-                  : "not connected · practice needs no wallet"}
+                  : "not connected · riding needs no wallet"}
               </div>
             </div>
-            <button onClick={onMoney} className="display border-2 border-steel px-3 py-1.5 text-[11px] font-bold uppercase text-flat hover:text-bone">
-              {b.wallet.owner ? "money" : "connect"}
+            <button
+              onClick={() => (!b.wallet.owner && b.wallet.hasWallet ? void b.wallet.connect() : onMoney())}
+              className={`display border-2 px-3 py-1.5 text-[11px] font-bold uppercase ${b.wallet.owner ? "border-steel text-flat hover:text-bone" : "border-[#0052FF] bg-[#0052FF] text-white"}`}
+            >
+              {b.wallet.owner ? "money" : "Connect wallet"}
             </button>
           </div>
           <p className="mt-2 text-[11px] text-flat">

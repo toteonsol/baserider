@@ -78,7 +78,7 @@ export function ReceiptSheet({
                 onSpot();
               }}
             >
-              Back to the paddock
+              Back home
             </button>
           )}
           <button className={`btn btn-primary ${onSpot ? "" : "col-span-2"}`} onClick={onClose}>

@@ -40,7 +40,7 @@ export default function HeroCar() {
       <div className="hc-rail l" />
       <div className="hc-rail r" />
 
-      <svg className="hc-car" viewBox="0 0 640 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A Base blue car on a live stock road">
+      <svg className="hc-car" viewBox="0 104 640 196" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A Base blue car on a live stock road">
         <defs>
           <linearGradient id="hcBody" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#2f74ff" /><stop offset=".5" stopColor="#0052ff" /><stop offset="1" stopColor="#0036a8" />

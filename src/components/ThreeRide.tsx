@@ -4164,7 +4164,7 @@ export default function ThreeRide({
               <span className="flag h-[10px] w-4" aria-hidden /> run over <span className="flag h-[10px] w-4" aria-hidden />
             </div>
             <div className="mt-2 text-[11px] uppercase tracking-[0.16em] text-flat">
-              {over.live ? "swapped this run" : overArmed ? "live · no swap landed this run" : "points earned · practice"}
+              {over.live ? "swapped this run" : overArmed ? "live · no swap landed this run" : `${rideTicker()} practice ride · points`}
             </div>
             <div className="display text-4xl font-extrabold tabular-nums text-chart">
               {over.live

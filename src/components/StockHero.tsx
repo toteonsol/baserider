@@ -67,7 +67,7 @@ export function StockHero({ onRideStock }: { onRideStock: (s: Stock) => void }) 
           <span className="h-5 w-[3px] bg-steel" />
           <span className="h-5 w-[3px] bg-steel" />
         </div>
-        <div className="-mt-6 min-[900px]:-mt-16">
+        <div className="mt-2">
           <HeroCar />
         </div>
       </div>

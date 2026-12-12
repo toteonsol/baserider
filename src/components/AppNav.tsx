@@ -154,7 +154,7 @@ export default function AppNav({
         </button>
       )}
       <div className="hidden lg:block lg:px-2 lg:text-[12px] lg:leading-snug lg:text-flat-dim">
-        <span className="font-bold text-flat">{tr("Practice first.")}</span> {tr("Small capped swaps you confirm yourself.")} Tokenized stocks on Base.
+        <span className="font-bold text-flat">Ride a live stock.</span> Dare a friend. Go live with your own wallet when you are ready.
       </div>
       {showHelp && (
         <div className="hidden lg:mt-3 lg:flex lg:gap-1.5 lg:px-1">
