@@ -4,7 +4,6 @@
  */
 import type { LiveBridge } from "@/lib/ride/useLiveBridge";
 import { netPnl } from "@/lib/ride/engine";
-import { RadioBell } from "./PitRadio";
 import { TxLink } from "./TxLink";
 import { signedUsd } from "@/lib/fmt";
 
@@ -14,9 +13,6 @@ export function LiveChip({ bridge: b, asset, onRide }: { bridge: LiveBridge; ass
   const net = s ? netPnl(s, b.feed.mid) : 0;
   return (
     <div className="pointer-events-none fixed left-3 top-[calc(124px+var(--safe-top))] z-[93] flex max-w-[70vw] flex-col items-start gap-2">
-      <div className="pointer-events-auto">
-        <RadioBell onRide={onRide} />
-      </div>
       {b.armed && s && (
         <div className="pointer-events-auto border-2 border-chart/70 bg-ink/85 px-3 py-2 text-[11.5px] backdrop-blur-md">
           <div className="display flex items-center gap-2 text-[10.5px] font-black uppercase tracking-[0.12em] text-chart">

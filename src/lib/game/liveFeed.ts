@@ -8,7 +8,7 @@
  * The worlds construct `new LiveFeed(...)`; the stock the rider picked
  * (setRideAsset) decides which pool every world rides.
  */
-import { fetchPools, poolFlow } from "@/lib/base/market";
+import { fetchPools, poolFlow, type Pool } from "@/lib/base/market";
 import { DEFAULT_STOCK, isStock } from "@/lib/base/config";
 
 export interface FeedTape {
@@ -29,6 +29,11 @@ export const setRideAsset = (a: string) => {
   rideAsset = a;
 };
 export const getRideAsset = () => rideAsset ?? DEFAULT_STOCK;
+/** the ridden stock's latest pool read (price, 5 min and 24h move, 5 min buys and sells) */
+let ridePool: Pool | null = null;
+export const getRidePool = () => ridePool;
+/** "TSLAc" reads as "TSLA" in every in-ride line */
+export const rideTicker = () => getRideAsset().replace(/c$/, "");
 
 export class LiveFeed implements MarketFeed {
   coin: string;
@@ -53,11 +58,17 @@ export class LiveFeed implements MarketFeed {
       const p = isStock(this.coin) ? all[this.coin] : undefined;
       this.connected = !!p;
       if (!p) return;
+      ridePool = p;
       this.mid = p.mid;
       this.flow = Math.max(-1, Math.min(1, poolFlow(p) * 0.8 + Math.tanh(p.move5m / 0.5) * 0.5));
       const counts = `${p.buys5m}/${p.sells5m}`;
       if (counts !== this.lastCounts && Math.abs(this.flow) > 0.4) {
-        this.onTape?.(this.flow < 0 ? { msg: "sellers lead the pool", cls: "sell" } : { msg: "buyers lead the pool", cls: "buy" });
+        const t = this.coin.replace(/c$/, "");
+        this.onTape?.(
+          this.flow < 0
+            ? { msg: `${t} sellers lead the pool: ${p.sells5m} sells vs ${p.buys5m} buys in 5 min`, cls: "sell" }
+            : { msg: `${t} buyers lead the pool: ${p.buys5m} buys vs ${p.sells5m} sells in 5 min`, cls: "buy" },
+        );
       }
       this.lastCounts = counts;
     };

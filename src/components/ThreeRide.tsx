@@ -19,7 +19,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import GameIcon from "./brand/GameIcon";
 import { riderAlias } from "@/lib/game/riderName";
 import Icon from "./brand/Icon";
-import { LiveFeed, getRideAsset } from "@/lib/game/liveFeed";
+import { LiveFeed, getRideAsset, getRidePool, rideTicker } from "@/lib/game/liveFeed";
 import { loadGlb, loadGlbWithClips, fitTo, tintBody, tintAll } from "@/lib/game/glb";
 import { loadSky, type SkyName } from "@/lib/game/sky";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -356,7 +356,7 @@ interface Coin {
 /** Paint jobs · one unlocked per volume club. Pure function of career volume,
  *  nothing to sync; the garage IS the progression made visible. */
 const PAINTS: { club: number; name: string; color: number; metal?: number }[] = [
-  { club: 0, name: "Street Ember", color: 0xff8c2e },
+  { club: 0, name: "Base Blue", color: 0x0052ff },
   { club: 250, name: "Neon Surge", color: 0x27f2a4 },
   { club: 1_000, name: "Royal Violet", color: 0x1c63ff },
   { club: 2_500, name: "Ice Chrome", color: 0xcfe8ff, metal: 0.95 },
@@ -591,6 +591,8 @@ export default function ThreeRide({
   // fees once · an equity road's pnl already has them inside (rideNet)
   const realNet = real.feesInPnl ? real.pnl : real.pnl - real.fees;
   const [buzz, setBuzz] = useState<string[]>([]);
+  // the ridden stock, live: ticker, price, 5 min and 24h move (read from the pool)
+  const [quote, setQuote] = useState<{ mid: number; m5: number; m24: number } | null>(null);
   const [over, setOver] = useState<RideRecord | null>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [aiTip, setAiTip] = useState<string | null>(null);
@@ -623,12 +625,9 @@ export default function ThreeRide({
             `${riderAlias(t.rider).name} · ${t.points.toLocaleString()} pts · $${Math.round(t.realVolume).toLocaleString()} vol today. catch them.`);
         })
         .catch(() => {});
-    const id = setInterval(tick, 60_000);
-    const t0 = setTimeout(tick, 12_000); // first tease shortly after the ride starts
-    return () => {
-      clearInterval(id);
-      clearTimeout(t0);
-    };
+    // stock ride: other riders' feats are not the ridden stock's data · off
+    void tick;
+    return;
   }, []);
   const overRef = useRef(false);
   const resetRef = useRef<(() => void) | null>(null);
@@ -640,8 +639,8 @@ export default function ThreeRide({
      when the tape goes quiet the caster fills the air with the market's
      state in plain words. Defaults ON in passenger — that is the mode people
      stream — and stays out of the way everywhere else. */
-  const [broadcast, setBroadcast] = useState(true);
-  const broadcastRef = useRef(true);
+  const [broadcast, setBroadcast] = useState(false);
+  const broadcastRef = useRef(false);
   broadcastRef.current = broadcast;
   const [cast, setCast] = useState<string | null>(null);
   const castQ = useRef<string[]>([]);
@@ -666,15 +665,37 @@ export default function ThreeRide({
     castQ.current = [...castQ.current.slice(-2), m]; // keep it fresh, never backlog
     pumpCast();
   };
-  const pushBuzz = (m: string) => {
-    setBuzz((b) => [m, ...b].slice(0, 3));
+  /* STOCK RIDE RULE: the in-ride feed carries only lines tied to the ridden
+     stock's real data (its pool, its price, your own swaps), phrased with the
+     ticker and the real number. Scenery, weather, regime and flavour calls
+     pass stock=false and are silenced here, in one place. */
+  const pushBuzz = (m: string, stock = false) => {
+    if (!stock) return;
+    setBuzz((b) => (b[0] === m ? b : [m, ...b].slice(0, 3)));
     pushCast(m);
   };
+  useEffect(() => {
+    let lastLineAt = Date.now();
+    const read = () => {
+      const p = getRidePool();
+      if (!p) return;
+      setQuote({ mid: p.mid, m5: p.move5m, m24: p.move24 });
+      // every 30s the feed says where the stock stands, in its own numbers
+      if (Date.now() - lastLineAt > 30_000) {
+        lastLineAt = Date.now();
+        pushBuzz(`${rideTicker()} ${p.move5m >= 0 ? "+" : ""}${p.move5m.toFixed(2)}% in 5 min, $${p.mid.toFixed(2)}`, true);
+      }
+    };
+    read();
+    const id = setInterval(read, 3000);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // 🔭 the fleet's findings land on the flagship's lower-third too
   useEffect(() => {
     const onFleet = (e: Event) => {
-      const text = (e as CustomEvent<string>).detail;
-      if (text) pushCast(text);
+      // stock ride: other markets' findings stay off the road
+      void e;
     };
     window.addEventListener("rtn-fleet-cast", onFleet);
     return () => window.removeEventListener("rtn-fleet-cast", onFleet);
@@ -685,6 +706,8 @@ export default function ThreeRide({
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pushFlash = (m: string) => {
+    // stock ride: nothing pops over the road or the car
+    if (m) return;
     setFlash(m);
     if (flashTimer.current) clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlash(null), 3800);
@@ -1275,6 +1298,49 @@ export default function ThreeRide({
        gantries in the city corridor; billboards on the open range. Each piece
        carries its own scroll span so the loop treats them all alike. */
     const furniture: THREE.Object3D[] = [];
+    /* STOCK BILLBOARDS · every roadside board shows the ridden stock, live:
+       ticker, price and 24h move from its Base pool. One shared canvas
+       texture, redrawn every 3s. No fake brands. */
+    const boardCanvas = document.createElement("canvas");
+    boardCanvas.width = 512;
+    boardCanvas.height = 256;
+    const boardTex = new THREE.CanvasTexture(boardCanvas);
+    boardTex.colorSpace = THREE.SRGBColorSpace;
+    const drawBoard = () => {
+      const c = boardCanvas.getContext("2d");
+      if (!c) return;
+      const p = getRidePool();
+      const t = rideTicker();
+      c.fillStyle = "#05070f";
+      c.fillRect(0, 0, 512, 256);
+      c.fillStyle = "#0052ff";
+      c.fillRect(0, 0, 18, 256);
+      c.fillRect(0, 232, 512, 24);
+      c.fillStyle = "#ffffff";
+      c.font = "900 92px system-ui, -apple-system, sans-serif";
+      c.textBaseline = "alphabetic";
+      c.fillText(t, 44, 104);
+      c.font = "700 58px ui-monospace, Menlo, monospace";
+      c.fillText(p ? `$${p.mid.toFixed(2)}` : "live", 44, 178);
+      if (p) {
+        const up = p.move24 >= 0;
+        c.fillStyle = up ? "#27f2a4" : "#ff4d5e";
+        c.font = "800 46px ui-monospace, Menlo, monospace";
+        const mv = `${up ? "+" : ""}${p.move24.toFixed(2)}%`;
+        const w = c.measureText(mv).width;
+        c.fillText(mv, 480 - w, 104);
+        c.fillStyle = "#9aa6bf";
+        c.font = "600 22px system-ui, sans-serif";
+        c.fillText("24h", 480 - c.measureText("24h").width, 136);
+      }
+      c.fillStyle = "#ffffff";
+      c.font = "700 16px system-ui, sans-serif";
+      c.fillText("TOKENIZED STOCK ON BASE · LIVE POOL", 30, 250);
+      boardTex.needsUpdate = true;
+    };
+    drawBoard();
+    const boardTimer = setInterval(drawBoard, 3000);
+    const boardMat = new THREE.MeshBasicMaterial({ map: boardTex });
     const furnitureSeg = new Map<THREE.Object3D, "range" | "corridor">();
     void Promise.all([
       loadGlb("/models/kenney/barrier-red.glb"),
@@ -1324,8 +1390,31 @@ export default function ThreeRide({
         }
         // billboards · the open range's roadside, facing the driver
         for (let i = 0; i < 4; i++) {
-          const bb = cloneModel(billboard);
-          fitTo(bb, 9, "y");
+          const model = cloneModel(billboard);
+          fitTo(model, 9, "y");
+          // a holder carries the model plus the stock panels (the model's own scale stays its own)
+          const bb = new THREE.Group();
+          bb.add(model);
+          const bx = new THREE.Box3().setFromObject(model);
+          const sx = bx.max.x - bx.min.x;
+          const sy = bx.max.y - bx.min.y;
+          const sz = bx.max.z - bx.min.z;
+          const wideX = sx >= sz;
+          const pw = Math.max(sx, sz) * 0.9;
+          const ph = Math.min(pw / 2, sy * 0.45);
+          const cy = bx.min.y + sy * 0.68;
+          const cxz = wideX ? (bx.min.x + bx.max.x) / 2 : (bx.min.z + bx.max.z) / 2;
+          for (const face of [1, -1]) {
+            const panel = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), boardMat);
+            if (wideX) {
+              panel.position.set(cxz, cy, face === 1 ? bx.max.z + 0.08 : bx.min.z - 0.08);
+              panel.rotation.y = face === 1 ? 0 : Math.PI;
+            } else {
+              panel.position.set(face === 1 ? bx.max.x + 0.08 : bx.min.x - 0.08, cy, cxz);
+              panel.rotation.y = face === 1 ? Math.PI / 2 : -Math.PI / 2;
+            }
+            bb.add(panel);
+          }
           const side = i % 2 === 0 ? -1 : 1;
           bb.position.set(side * 17, 0, -70 - i * 125);
           bb.rotation.y = side === 1 ? -Math.PI / 2 - 0.35 : Math.PI / 2 + 0.35;
@@ -1753,7 +1842,7 @@ export default function ThreeRide({
       (player.userData.paintMat as THREE.MeshStandardMaterial).metalness = savedPaint.metal;
     playerRef.current = player;
     // underglow · the hero-car signature (bloom halo on the asphalt)
-    const underglow = new THREE.PointLight(0x27f2a4, 8, 7, 1.8);
+    const underglow = new THREE.PointLight(0x8fb0ff, 8, 7, 1.8); // white-blue · Base
     underglow.position.set(0, 0.25, 0);
     player.add(underglow);
     scene.add(player);
@@ -1777,7 +1866,12 @@ export default function ThreeRide({
     // falling-debris visuals removed (user call: cleaner without them)
 
     /* ------------------------- market connection ----------------------- */
-    const feed = new LiveFeed("ETH", () => {});
+    let tapeAt = 0;
+    const feed = new LiveFeed("ETH", (e) => {
+      if (Date.now() - tapeAt < 20_000) return;
+      tapeAt = Date.now();
+      pushBuzz(e.msg, true);
+    });
     feed.start().catch(() => {});
 
     /* ------------------------------ state ------------------------------ */
@@ -1974,7 +2068,8 @@ export default function ThreeRide({
     let lastPnlSeen = realRef?.current?.pnl ?? 0;
     let prevCareerTotal = careerVolBase.current; // for club-crossing detection
 
-    const doPop = (txt: string, color: string) => setPop({ txt, color, id: ++popId });
+    // stock ride: nothing pops over the road or the car · swaps land in the feed
+    const doPop = (txt: string, color: string) => void [txt, color, popId, setPop];
 
     // LANES ARE POSITIONS: 0 = SHORT, 1 = FLAT, 2 = LONG. Steering = trading.
     const laneSide = (l: number) => l - 1;
@@ -2812,12 +2907,12 @@ export default function ThreeRide({
 
       // buzz: narrate real market surges as they cross thresholds
       if (prevFlow < 0.5 && flow >= 0.5) {
-        pushBuzz(`🌍 ${getRideAsset()} pool · buyers surging`);
-        pushFlash("⚡ BUYERS SURGING");
+        const pl = getRidePool();
+        if (pl) pushBuzz(`${rideTicker()} buyers lead the pool: ${pl.buys5m} buys vs ${pl.sells5m} sells in 5 min`, true);
       }
       if (prevFlow > -0.5 && flow <= -0.5) {
-        pushBuzz(`🌍 ${getRideAsset()} pool · sellers slamming · watch for trucks`);
-        pushFlash("🔻 SELLERS SLAMMING");
+        const pl = getRidePool();
+        if (pl) pushBuzz(`${rideTicker()} sellers lead the pool: ${pl.sells5m} sells vs ${pl.buys5m} buys in 5 min`, true);
       }
       prevFlow = flow;
 
@@ -3540,7 +3635,7 @@ export default function ThreeRide({
             sfx.fill();
             doPop(`● ${r.last}`, r.last.startsWith("sold") ? "#6ab8ff" : "#27f2a4");
             // your own exchange events belong in the feed, not just a pop, // the lower-left log now narrates YOUR trades alongside the world
-            pushBuzz(`● your swap · ${r.asset ?? ""} ${r.last}`);
+            pushBuzz(`Your swap: ${(r.asset ?? getRideAsset()).replace(/c$/, "")} ${r.last}`, true);
           }
           // wins celebrated individually · even while the total is red
           if (r.pnl - lastPnlSeen > 0.01) {
@@ -3568,6 +3663,7 @@ export default function ThreeRide({
 
     return () => {
       disposed = true;
+      clearInterval(boardTimer);
       cancelAnimationFrame(raf);
       removeEventListener("keydown", key);
       removeEventListener("keyup", keyUp);
@@ -3592,6 +3688,8 @@ export default function ThreeRide({
       <div ref={mountRef} className="absolute inset-0 touch-none" />
       {/* HUD */}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-4 pt-[max(12px,env(safe-area-inset-top))]">
+        {/* the stock card, lives and the stock feed stack top-left: nothing sits over the road or the car */}
+        <div className="flex min-w-0 flex-col items-start gap-1.5">
         {/* ml clears the phone-only exit door pinned at left-3 */}
         <div className="ml-[52px] inline-block rounded-lg border border-hairline bg-ink/80 px-2.5 py-1.5 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,.5)] min-[640px]:ml-0 min-[640px]:rounded-xl min-[640px]:px-3.5 min-[640px]:py-2.5">
           {armed && real.fills > 0 ? (
@@ -3625,14 +3723,35 @@ export default function ThreeRide({
             </>
           ) : (
             <>
-              <div className="whitespace-nowrap text-[12px] uppercase tracking-[0.12em] text-flat">
-                distance · practice
+              <div className="flex items-baseline gap-2 whitespace-nowrap" data-testid="stock-hud">
+                <span className="display text-[15px] font-black tracking-wide text-bone min-[640px]:text-[17px]">{rideTicker()}</span>
+                <span className="font-telemetry text-[15px] font-bold text-bone min-[640px]:text-[17px]">
+                  {quote ? `$${quote.mid.toFixed(2)}` : "reading"}
+                </span>
+                {quote && (
+                  <span className={`font-telemetry text-[12px] font-bold ${quote.m24 >= 0 ? "text-chart" : "text-blood"}`}>
+                    {quote.m24 >= 0 ? "+" : ""}
+                    {quote.m24.toFixed(2)}% 24h
+                  </span>
+                )}
               </div>
-              <div className="font-telemetry text-2xl min-[640px]:text-3xl font-extrabold text-bone">
-                {hud.km.toFixed(1)} <span className="text-lg">km</span>
-              </div>
-              <div className="font-telemetry mt-0.5 whitespace-nowrap text-[12px] text-flat min-[640px]:text-[12px]">
-                ◈{hud.coins} · {hud.speed} km/h · ${hud.score.toLocaleString()}
+              {quote && (
+                <div className={`font-telemetry whitespace-nowrap text-[11.5px] ${quote.m5 >= 0 ? "text-chart" : "text-blood"}`}>
+                  {quote.m5 >= 0 ? "+" : ""}
+                  {quote.m5.toFixed(2)}% in 5 min<span className="hidden min-[640px]:inline"> · live pool on Base</span>
+                </div>
+              )}
+              <div className="font-telemetry mt-1 whitespace-nowrap text-[12px] text-flat">
+                <span className="text-bone">{hud.km.toFixed(1)} km</span> · practice ·{" "}
+                <span className="text-bone">
+                  {computePoints({
+                    mode: "3d",
+                    live: false,
+                    sim: { volume: hud.score, coins: hud.coins, dodges: 0, bestStreak: 0, crashes: hud.wrecks },
+                    real: { fills: 0, volume: 0, fees: 0, pnl: 0 },
+                  }).toLocaleString("en-US")}{" "}
+                  pts
+                </span>
               </div>
               {challenge && (
                 <div className="font-telemetry mt-1 inline-block whitespace-nowrap rounded border border-sky/70 bg-sky/10 px-1.5 py-0.5 text-[12px] font-bold text-sky" data-testid="challenge-hud">
@@ -3653,33 +3772,56 @@ export default function ThreeRide({
             </>
           )}
         </div>
-        <div className="flex flex-col items-end gap-1.5 sm:mt-9">
+        <div className="ml-[52px] flex gap-1.5 tracking-widest min-[640px]:ml-0">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className={`inline-flex ${i < hud.wrecks ? "text-blood opacity-100" : "text-flat opacity-30"}`}>
+              <GameIcon name="crash" size={12} />
+            </span>
+          ))}
+        </div>
+        {/* the stock feed · only the ridden stock's real numbers and your own swaps */}
+        <div className="ml-[52px] flex max-w-[calc(100vw-80px)] flex-col gap-1 min-[640px]:ml-0 min-[640px]:max-w-[340px]" data-testid="stock-feed">
+          {buzz.map((m, i) => (
+            <div
+              key={`${m}-${i}`}
+              className="border-l-2 border-[#0052FF] bg-ink/80 px-2 py-1 text-[11px] leading-snug text-bone backdrop-blur-sm"
+              style={{ opacity: 1 - i * 0.3 }}
+            >
+              {m}
+            </div>
+          ))}
+        </div>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1.5 sm:mt-9">
           {armed ? (
             <DisarmPill />
           ) : (
             <button
               onClick={() => window.dispatchEvent(new Event("rtn-arm-request"))}
-              className="pointer-events-auto animate-[rtn-pulse_2.2s_infinite] rounded-sm border border-amber bg-amber/15 px-2.5 py-1 text-[11.5px] font-extrabold uppercase tracking-[0.14em] text-amber hover:bg-amber/30"
-              title="go live right here, no need to exit the ride"
+              className="pointer-events-auto rounded-sm border-2 border-[#0052FF] bg-ink/85 px-2.5 py-1 text-[11.5px] font-extrabold uppercase tracking-[0.12em] text-white backdrop-blur-sm hover:bg-[#0052FF]"
+              title="practice now · set up a live ride with your own wallet"
+              data-testid="go-live-chip"
             >
-              practice · TAP TO GO LIVE
+              <span className="hidden min-[640px]:inline">practice · tap to </span>go live
             </button>
           )}
           <span
-            className={`rounded-sm px-2 py-0.5 text-[12px] font-bold ${
-              hud.flow >= 0 ? "bg-chart/20 text-chart" : "bg-blood/20 text-blood"
+            className={`hidden rounded-sm bg-ink/85 px-2 py-0.5 text-[12px] font-bold backdrop-blur-sm min-[640px]:inline-block ${
+              hud.flow >= 0 ? "text-chart" : "text-blood"
             }`}
             title="the weather follows the live Base pool of the stock you picked"
           >
-            {hud.flow >= 0 ? "▲ buyers pushing" : "▼ sellers pushing"} · {getRideAsset()} on Base
+            {(() => {
+              const pl = getRidePool();
+              const t = rideTicker();
+              if (!pl) return hud.flow >= 0 ? `▲ ${t} buyers lead` : `▼ ${t} sellers lead`;
+              return hud.flow >= 0 ? `▲ ${t} ${pl.buys5m} buys vs ${pl.sells5m} sells, 5 min` : `▼ ${t} ${pl.sells5m} sells vs ${pl.buys5m} buys, 5 min`;
+            })()}
             {armed && realRef?.current?.asset && realRef.current.asset !== getRideAsset() && (
               <> · swaps {realRef.current.asset}</>
             )}
           </span>
-          <span className="rounded-sm bg-ink/70 px-2 py-0.5 text-[11.5px] font-bold uppercase tracking-[0.12em] text-flat">
-            {WORLDS[world].label}
-          </span>
-          {hud.lever > 1.05 && (
+          {false && hud.lever > 1.05 && (
             <span
               className="rounded-sm bg-amber/20 px-2 py-0.5 text-[12px] font-extrabold tabular-nums text-amber"
               style={{ textShadow: "0 0 10px rgba(255,176,32,.5)" }}
@@ -3687,7 +3829,7 @@ export default function ThreeRide({
               {hud.lever.toFixed(1)}× leverage
             </span>
           )}
-          {streak >= 2 && (
+          {false && streak >= 2 && (
             <span className="rounded-sm bg-ink/70 px-2 py-0.5 text-[11px] font-bold text-amber tabular-nums">
               {streak}-day streak
             </span>
@@ -3721,7 +3863,8 @@ export default function ThreeRide({
         />
       )}
       {/* run mission */}
-      {missionTxt && !over && (
+      {/* stock ride: game missions stay off the road */}
+      {false && missionTxt && !over && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[104px] flex justify-center">
           <span
             className={`gp-btn display border-2 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-wide ${
@@ -3803,14 +3946,6 @@ export default function ThreeRide({
           </>
         )}
       </div>
-      {/* wrecks · your three lives */}
-      <div className="pointer-events-none absolute left-4 top-[max(12px,env(safe-area-inset-top))] mt-[90px] flex gap-1.5 tracking-widest min-[640px]:mt-[104px]">
-        {[0, 1, 2].map((i) => (
-          <span key={i} className={`inline-flex ${i < hud.wrecks ? "text-blood opacity-100" : "text-flat opacity-30"}`}>
-            <GameIcon name="crash" size={12} />
-          </span>
-        ))}
-      </div>
       {/* ⚡ signal flash · the actionable market moments, center stage */}
       {/* 📺 SPECTATOR SCOREBOARD · the numbers a viewer needs to follow the
              run, sized for a stream: real volume farmed, session net, combo
@@ -3884,20 +4019,6 @@ export default function ThreeRide({
           </div>
         </div>
       )}
-      {/* buzz feed · anchored ABOVE the whole bottom stack (controls hint 24px,
-          lane pills 56-96px, engine status 104-154px), at bottom-24 the toasts
-          rendered THROUGH the engine card and lane pills on phones */}
-      <div className="pointer-events-none absolute bottom-[164px] left-4 z-10 flex max-w-[46vw] flex-col gap-1">
-        {buzz.map((m, i) => (
-          <div
-            key={`${m}-${i}`}
-            className="rounded-sm border-l-2 border-amber/60 bg-ink/70 px-2 py-1 text-[11px] text-bone"
-            style={{ opacity: 1 - i * 0.3 }}
-          >
-            {m}
-          </div>
-        ))}
-      </div>
       <div className="absolute bottom-32 right-3 z-10 flex gap-2 sm:bottom-auto sm:right-4 sm:top-[max(12px,env(safe-area-inset-top))]">
         {/* collapsed by default on phones so the HUD stats stay visible */}
         <button
