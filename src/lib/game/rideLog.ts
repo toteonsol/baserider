@@ -180,6 +180,8 @@ export function saveRide(input: Omit<RideRecord, "id" | "ts" | "points" | "ref">
   } catch {
     /* storage full/blocked · the ride still happened */
   }
+  // the Cup board, the rail's counter and You re-read on this
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("rtn-ride-saved"));
   return rec;
 }
 

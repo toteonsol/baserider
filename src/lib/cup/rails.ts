@@ -44,7 +44,7 @@ export function openPnl(entry: number, mid: number, size: number): { usd: number
    two rails), so at entry the nearer level is the nearer gate. A level that is
    reached puts its gate right at the car's nose. */
 export const GATE_NEAR = 10; // world units ahead when the level is reached
-export const GATE_SPAN = 150; // world units across the wider rail
+export const GATE_SPAN = 80; // world units across the wider rail (close enough to read the sign)
 
 export function gateZ(pctAway: number, takePct: number, stopPct: number): number {
   const scale = Math.max(takePct, stopPct, 0.1);

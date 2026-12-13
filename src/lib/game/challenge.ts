@@ -1,8 +1,8 @@
 /**
- * CHALLENGE A FRIEND · practice rides only.
+ * DARE A FRIEND · live rides.
  *
- * A link `/?vs=<name>&pts=<points>&stock=<stock>` carries one rider's practice
- * score to a friend, who rides the same live market and sees who leads.
+ * A link `/?vs=<name>&pts=<points>&stock=<stock>` carries one live ride's Cup
+ * points to a friend, who rides the same stock live and sees who leads.
  * Pure functions only: parse (strict, invalid = null), build, compare, copy.
  * Nothing here touches live trading, quotes or swaps.
  */
@@ -51,7 +51,7 @@ export function buildChallengeUrl(origin: string, c: Challenge, ref?: string): s
 
 export type Verdict = { won: boolean; margin: number; line: string };
 
-/** The result line after the challenged rider's practice ride. A tie counts as a win. */
+/** The result line after the dared rider's live ride. A tie counts as a win. */
 export function compareChallenge(c: Challenge, myPts: number): Verdict {
   const mine = Math.max(0, Math.round(myPts));
   const margin = Math.abs(mine - c.pts);
@@ -66,9 +66,9 @@ export function compareChallenge(c: Challenge, myPts: number): Verdict {
 }
 
 export function bannerLine(c: Challenge): string {
-  return `${c.name} scored ${c.pts.toLocaleString("en-US")} riding live ${ticker(c.stock)}. Same market, right now. Beat it.`;
+  return `${c.name} scored ${c.pts.toLocaleString("en-US")} Cup points riding ${ticker(c.stock)} live. Same stock, right now. Beat it.`;
 }
 
 export function postText(pts: number, stock: Stock): string {
-  return `I scored ${Math.round(pts).toLocaleString("en-US")} riding live ${ticker(stock)} on Base. Beat me:`;
+  return `I scored ${Math.round(pts).toLocaleString("en-US")} Cup points riding ${ticker(stock)} live on Base. Beat me:`;
 }

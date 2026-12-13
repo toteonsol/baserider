@@ -43,8 +43,8 @@ const c = { name: "Neon Fox", pts: 1000, stock: "TSLAc" as const };
 check("win line", compareChallenge(c, 1500).line === "You beat Neon Fox by 500");
 check("lose line", compareChallenge(c, 400).line === "Neon Fox leads by 600. Ride again");
 check("tie is a win", compareChallenge(c, 1000).won);
-check("banner", bannerLine({ ...c, pts: 12345 }) === "Neon Fox scored 12,345 riding live TSLA. Same market, right now. Beat it.");
-check("post text", postText(12345, "TSLAc") === "I scored 12,345 riding live TSLA on Base. Beat me:");
+check("banner", bannerLine({ ...c, pts: 12345 }) === "Neon Fox scored 12,345 Cup points riding TSLA live. Same stock, right now. Beat it.");
+check("post text", postText(12345, "TSLAc") === "I scored 12,345 Cup points riding TSLA live on Base. Beat me:");
 check("no dashes in copy", ![bannerLine(c), postText(1, "TSLAc"), compareChallenge(c, 1).line].some((s) => /[–—]/.test(s)));
 
 if (failed) {
