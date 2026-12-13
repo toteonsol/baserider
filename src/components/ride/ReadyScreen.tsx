@@ -43,7 +43,10 @@ export function ReadyScreen({ info, onStart, onCancel }: { info: ReadyInfo; onSt
     return () => clearInterval(id);
   }, []);
 
-  // 3, 2, 1, GO, then the road
+  // 3, 2, 1, GO, then the road. The parent re-renders with every price tick,
+  // so the countdown follows only its own number (onStart is read from a ref).
+  const onStartRef = useRef(onStart);
+  onStartRef.current = onStart;
   useEffect(() => {
     if (count === null) return;
     if (count === 0) {
@@ -51,14 +54,14 @@ export function ReadyScreen({ info, onStart, onCancel }: { info: ReadyInfo; onSt
       const id = setTimeout(() => {
         if (started.current) return;
         started.current = true;
-        onStart();
+        onStartRef.current();
       }, 550);
       return () => clearTimeout(id);
     }
     sfx.click();
     const id = setTimeout(() => setCount(count - 1), 800);
     return () => clearTimeout(id);
-  }, [count, onStart]);
+  }, [count]);
 
   const waitLeft = info.endsAt ? (info.endsAt - now) / 1000 - info.durationSec - START_MARGIN_SEC : null;
   const take = info.takePct > 0 && info.mid > 0 ? info.mid * (1 + info.takePct / 100) : null;
@@ -116,6 +119,9 @@ export function ReadyScreen({ info, onStart, onCancel }: { info: ReadyInfo; onSt
             </div>
           </div>
           <ul className="mt-3 space-y-1.5 text-[13px] leading-snug text-bone">
+            <li>
+              <b>Steer</b> with the arrow keys (or A and D). On a phone, tap the left or right side of the screen.
+            </li>
             <li>
               <b>Red cars</b> cost Cup points and your combo if you hit them. They never buy or sell. Jump them to stay in your lane (<span className="font-telemetry">Space</span>, or the Jump button).
             </li>

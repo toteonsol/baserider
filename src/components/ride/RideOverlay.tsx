@@ -50,16 +50,12 @@ export function MessageSlot({ fb }: { fb: RideFeedbackView }) {
       {m.tx && <div className="mt-1 text-[12px] font-bold uppercase tracking-wide text-[#8fb3ff] underline underline-offset-2">See it on BaseScan</div>}
     </div>
   );
-  return (
-    <div className="pointer-events-none absolute inset-x-0 top-[26%] z-20 flex justify-center px-3 min-[640px]:top-[84px]">
-      {m.tx ? (
-        <a href={txUrl(m.tx)} target="_blank" rel="noreferrer" className="pointer-events-auto block w-full max-w-[520px]">
-          {body}
-        </a>
-      ) : (
-        body
-      )}
-    </div>
+  return m.tx ? (
+    <a href={txUrl(m.tx)} target="_blank" rel="noreferrer" className="pointer-events-auto block w-full max-w-[520px]">
+      {body}
+    </a>
+  ) : (
+    body
   );
 }
 
@@ -127,8 +123,8 @@ export function MomentCard({ fb }: { fb: RideFeedbackView }) {
 
 export function MoodEdges({ fb, active }: { fb: RideFeedbackView; active: boolean }) {
   const { tone, strength, stopNear } = fb.mood;
-  const up = active && tone === "up" ? 0.18 + strength * 0.4 : 0;
-  const down = active && tone === "down" ? 0.12 + stopNear * 0.5 : 0;
+  const up = active && tone === "up" ? 0.1 + strength * 0.25 : 0;
+  const down = active && tone === "down" ? 0.1 + stopNear * 0.35 : 0;
   return (
     <div className="pointer-events-none absolute inset-0 z-[5]" aria-hidden data-testid="mood-edges" data-tone={active ? tone : "flat"}>
       <div
@@ -147,7 +143,7 @@ export function CoachTip({ fb }: { fb: RideFeedbackView }) {
   const c = fb.coach;
   if (!c) return null;
   return (
-    <div className="pointer-events-auto flex items-center gap-3 border-2 border-[#4d8bff] bg-[#0052FF]/90 px-4 py-2.5 shadow-[0_10px_30px_rgba(0,0,0,.5)]" data-testid="coach-tip">
+    <div className="pointer-events-auto flex w-full max-w-[520px] items-center gap-3 border-2 border-[#4d8bff] bg-[#0052FF]/90 px-4 py-2.5 shadow-[0_10px_30px_rgba(0,0,0,.5)]" data-testid="coach-tip">
       {c.dir === "left" && <Arrow dir="left" />}
       <div className="min-w-0 flex-1">
         <div className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-white/75">Tip {Math.min(3, fb.coachStep + 1)} of 3</div>
@@ -186,17 +182,17 @@ export function PositionCard({
   const pnlTone = v.pnlUsd == null ? "text-bone" : v.pnlUsd >= 0.0005 ? "text-chart" : v.pnlUsd <= -0.0005 ? "text-blood" : "text-bone";
   return (
     <div
-      className={`w-full border-2 bg-ink/88 px-4 py-2.5 shadow-[0_10px_30px_rgba(0,0,0,.5)] backdrop-blur-md ${holding ? "border-chart/80" : v.kind === "buying" ? "border-[#4d8bff]" : "border-steel"}`}
+      className={`w-full border-2 bg-ink/88 px-3.5 py-1.5 shadow-[0_10px_30px_rgba(0,0,0,.5)] backdrop-blur-md ${holding ? "border-chart/80" : v.kind === "buying" ? "border-[#4d8bff]" : "border-steel"}`}
       data-testid="position-card"
       data-kind={v.kind}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <div className="display min-w-0 truncate text-[17px] font-black leading-tight text-bone min-[640px]:text-[20px]">{v.head}</div>
-        {v.pnlUsd != null && <div className={`font-telemetry shrink-0 text-[17px] font-bold tabular-nums min-[640px]:text-[20px] ${pnlTone}`}>{money(v.pnlUsd, true)}</div>}
+        <div className="display min-w-0 text-[15px] font-black leading-tight text-bone min-[640px]:text-[18px]">{v.head}</div>
+        {v.pnlUsd != null && <div className={`font-telemetry shrink-0 text-[16px] font-bold tabular-nums min-[640px]:text-[18px] ${pnlTone}`}>{money(v.pnlUsd, true)}</div>}
       </div>
-      {v.sub && <div className={`font-telemetry mt-0.5 text-[13px] leading-snug min-[640px]:text-[14px] ${v.kind === "holding" ? pnlTone : "text-flat"}`}>{v.sub}</div>}
+      {v.sub && <div className={`font-telemetry text-[12.5px] leading-snug min-[640px]:text-[13.5px] ${v.kind === "holding" ? pnlTone : "text-flat"}`}>{v.sub}</div>}
       {lv && (
-        <div className="font-telemetry mt-0.5 text-[12px] text-flat">
+        <div className="font-telemetry text-[11.5px] text-flat">
           {lv.take != null && (
             <>
               Take profit <span className="text-chart">{fmtPx(lv.take)}</span> ·{" "}
@@ -214,17 +210,17 @@ export function LaneBar({ ticker, carHold, holding, passenger }: { ticker: strin
   return (
     <div className="grid w-full grid-cols-[2fr_1fr] gap-1.5" data-testid="lane-bar">
       <div
-        className={`flex items-center justify-center gap-2 border-[3px] py-2 transition-colors ${!carHold ? "border-[#d6e2f5]" : "border-steel/60"} ${!holding ? "bg-[#9db4d6]/30" : "bg-ink/70"}`}
+        className={`flex items-center justify-center gap-2 border-[3px] py-1 transition-colors ${!carHold ? "border-[#d6e2f5]" : "border-steel/60"} ${!holding ? "bg-[#9db4d6]/30" : "bg-ink/70"}`}
         data-active={!holding}
       >
-        <span className={`display text-[18px] font-black uppercase tracking-[0.08em] min-[640px]:text-[22px] ${!holding ? "text-[#e6eefb]" : "text-flat"}`}>Cash</span>
+        <span className={`display text-[16px] font-black uppercase tracking-[0.08em] min-[640px]:text-[22px] ${!holding ? "text-[#e6eefb]" : "text-flat"}`}>Cash</span>
         {!carHold && <span className="hidden text-[11px] font-bold uppercase text-flat min-[480px]:inline">{passenger ? "autopilot" : "you"}</span>}
       </div>
       <div
-        className={`flex items-center justify-center gap-2 border-[3px] py-2 transition-colors ${carHold ? "border-chart" : "border-steel/60"} ${holding ? "bg-chart/30" : "bg-ink/70"}`}
+        className={`flex items-center justify-center gap-2 border-[3px] py-1 transition-colors ${carHold ? "border-chart" : "border-steel/60"} ${holding ? "bg-chart/30" : "bg-ink/70"}`}
         data-active={holding}
       >
-        <span className={`display whitespace-nowrap text-[16px] font-black uppercase tracking-[0.06em] min-[640px]:text-[22px] ${holding ? "text-chart" : "text-flat"}`}>Hold {ticker}</span>
+        <span className={`display whitespace-nowrap text-[14px] font-black uppercase tracking-[0.04em] min-[400px]:text-[16px] min-[640px]:text-[22px] ${holding ? "text-chart" : "text-flat"}`}>Hold {ticker}</span>
       </div>
     </div>
   );

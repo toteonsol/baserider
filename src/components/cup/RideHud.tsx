@@ -61,7 +61,7 @@ export function RideHud({
   const net = real.pnl - real.fees;
   return (
     <div data-testid="stock-hud">
-      <div className="mb-0.5 flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-bold uppercase tracking-[0.12em]">
+      <div className="mb-0.5 flex items-center gap-1.5 min-[640px]:whitespace-nowrap text-[10.5px] font-bold uppercase tracking-[0.12em]">
         {qa ? (
           <span className="text-flat">QA ride · paper</span>
         ) : account ? (
@@ -71,15 +71,15 @@ export function RideHud({
           </span>
         ) : null}
       </div>
-      <div className="flex items-baseline gap-2 whitespace-nowrap">
+      <div className="flex items-baseline gap-2 min-[640px]:whitespace-nowrap">
         <span className="display text-[15px] font-black tracking-wide text-bone min-[640px]:text-[17px]">{ticker}</span>
         <span className="font-telemetry text-[15px] font-bold text-bone min-[640px]:text-[17px]">{now ? fmtPx(now) : "reading"}</span>
         {quote && <span className="font-telemetry hidden text-[11.5px] text-flat min-[400px]:inline">{`${quote.m24 >= 0 ? "+" : ""}${quote.m24.toFixed(2)}% 24h`}</span>}
       </div>
-      <div className="font-telemetry whitespace-nowrap text-[11px] text-flat min-[640px]:text-[11.5px]" data-testid="hud-rails">
+      <div className="font-telemetry min-[640px]:whitespace-nowrap text-[11px] text-flat min-[640px]:text-[11.5px]" data-testid="hud-rails">
         Take profit {takePct ? `+${takePct}%` : "off"} · stop -{stopPct}%
       </div>
-      <div className="font-telemetry mt-0.5 whitespace-nowrap text-[11px] text-flat min-[640px]:text-[12px]" data-testid="hud-cup">
+      <div className="font-telemetry mt-0.5 min-[640px]:whitespace-nowrap text-[11px] text-flat min-[640px]:text-[12px]" data-testid="hud-cup">
         Cup <span className="font-bold text-bone">+{ridePts.toLocaleString("en-US")}</span> this ride
         {rankIf ? (
           <>
@@ -89,7 +89,7 @@ export function RideHud({
         ) : null}
       </div>
       {live && (
-        <div className="font-telemetry hidden whitespace-nowrap text-[11px] text-flat min-[640px]:block min-[640px]:text-[11.5px]">
+        <div className="font-telemetry hidden min-[640px]:whitespace-nowrap text-[11px] text-flat min-[640px]:block min-[640px]:text-[11.5px]">
           {real.fills} {real.fills === 1 ? "trade" : "trades"} · ride P/L{" "}
           <span className={tone(net)}>
             {net >= 0 ? "+" : "-"}${Math.abs(net).toFixed(net !== 0 && Math.abs(net) < 0.1 ? 3 : 2)}
@@ -97,12 +97,12 @@ export function RideHud({
         </div>
       )}
       {ghostM != null && (
-        <div className="font-telemetry whitespace-nowrap text-[11px] text-[#9dbbff] min-[640px]:text-[12px]" data-testid="hud-ghost">
-          Market car · {ghostM > 0 ? `${ghostM.toLocaleString("en-US")} m ahead, overtake it` : `you lead by ${(-ghostM).toLocaleString("en-US")} m`}
+        <div className="font-telemetry min-[640px]:whitespace-nowrap text-[11px] text-[#9dbbff] min-[640px]:text-[12px]" data-testid="hud-ghost">
+          Market car · {ghostM > 0 ? `${ghostM.toLocaleString("en-US")} m ahead` : `you lead by ${(-ghostM).toLocaleString("en-US")} m`}
         </div>
       )}
       {challenge && (
-        <div className="font-telemetry mt-1 inline-block whitespace-nowrap border border-[#4d8bff]/70 bg-[#0052FF]/15 px-1.5 py-0.5 text-[12px] font-bold text-bone" data-testid="challenge-hud">
+        <div className="font-telemetry mt-1 inline-block min-[640px]:whitespace-nowrap border border-[#4d8bff]/70 bg-[#0052FF]/15 px-1.5 py-0.5 text-[12px] font-bold text-bone" data-testid="challenge-hud">
           Dare {challenge.pts.toLocaleString("en-US")} · you {ridePts.toLocaleString("en-US")}
         </div>
       )}

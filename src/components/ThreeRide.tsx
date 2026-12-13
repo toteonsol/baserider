@@ -2997,10 +2997,10 @@ export default function ThreeRide({
       {
         const want = md.tone === "up" ? moodUp : md.tone === "down" ? moodDown : moodFlat;
         railMat.emissive.lerp(want, Math.min(1, dt * 1.5));
-        const wantI = md.tone === "flat" ? 0.9 : 0.9 + md.strength * 1.1;
+        const wantI = md.tone === "flat" ? 0.9 : 0.9 + md.strength * 0.5;
         railMat.emissiveIntensity += (wantI - railMat.emissiveIntensity) * Math.min(1, dt * 1.5);
         holdStripMat.color.lerp(md.tone === "down" ? moodDown : moodUp, Math.min(1, dt * 1.5));
-        const wantO = md.tone === "flat" ? 0.07 : 0.1 + md.strength * 0.16;
+        const wantO = md.tone === "flat" ? 0.07 : 0.09 + md.strength * 0.1;
         holdStripMat.opacity += (wantO - holdStripMat.opacity) * Math.min(1, dt * 1.5);
       }
       const ceil = (cruiseMode ? 74 : 120) + boost * 14;
@@ -3831,7 +3831,7 @@ export default function ThreeRide({
         {/* the stock card, lives and the stock feed stack top-left: nothing sits over the road or the car */}
         <div className="flex min-w-0 flex-col items-start gap-1.5">
         {/* ml clears the phone-only exit door pinned at left-3 */}
-        <div className="ml-[52px] inline-block rounded-lg border border-hairline bg-ink/80 px-2.5 py-1.5 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,.5)] min-[640px]:ml-0 min-[640px]:rounded-xl min-[640px]:px-3.5 min-[640px]:py-2.5">
+        <div className="ml-[52px] inline-block max-w-[calc(100vw-172px)] rounded-lg border border-hairline bg-ink/80 px-2.5 py-1.5 min-[640px]:max-w-none backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,.5)] min-[640px]:ml-0 min-[640px]:rounded-xl min-[640px]:px-3.5 min-[640px]:py-2.5">
           <RideHud
             ticker={rideTicker()}
             quote={quote}
@@ -3848,7 +3848,7 @@ export default function ThreeRide({
           />
         </div>
         {/* the stock feed · only the ridden stock's real numbers and your own swaps */}
-        <div className="ml-[52px] flex max-w-[calc(100vw-80px)] flex-col gap-1 min-[640px]:ml-0 min-[640px]:max-w-[340px]" data-testid="stock-feed">
+        <div className="ml-[52px] flex max-w-[calc(100vw-172px)] flex-col gap-1 min-[640px]:ml-0 min-[640px]:max-w-[340px]" data-testid="stock-feed">
           {buzz.map((m, i) => (
             <div
               key={`${m}-${i}`}
@@ -3945,47 +3945,56 @@ export default function ThreeRide({
           at a time up top, and always on at the bottom: the position card,
           CASH | HOLD, Jump and Sell now. Nothing sits over the car. */}
       <MoodEdges fb={fb} active={!over && !!ride?.state && ride.state.size > 0} />
-      {!over && !paused && <MessageSlot fb={fb} />}
       {!over && !paused && <MomentCard fb={fb} />}
+      {/* up top, in the sky: one message, and the first ride's tip under it */}
+      {!over && !paused && (
+        <div className="pointer-events-none absolute inset-x-0 top-[24%] z-20 flex flex-col items-center gap-2 px-3 min-[640px]:top-[84px]" data-testid="ride-top">
+          <MessageSlot fb={fb} />
+          {!fb.moment && <CoachTip fb={fb} />}
+        </div>
+      )}
       {!over && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-3 pb-[max(10px,env(safe-area-inset-bottom))]" data-testid="ride-bottom">
-          <div className="flex w-full max-w-[560px] flex-col gap-1.5">
-            {!paused && <CoachTip fb={fb} />}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-3 pb-[max(6px,env(safe-area-inset-bottom))]" data-testid="ride-bottom">
+          <div className="flex w-full max-w-[560px] flex-col gap-1">
             <PositionCard fb={fb} state={ride?.state ?? null} takePct={ride?.takePct ?? 0} stopPct={ride?.stopPct ?? 0} />
-            <LaneBar ticker={rideTicker()} carHold={hud.lane === 2} holding={!!ride?.state && ride.state.size > 0} passenger={mode === "passenger"} />
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-stretch gap-1.5">
               {mode !== "passenger" && (
                 <button
                   onClick={() => jumpRef.current?.()}
-                  className="gp-btn display pointer-events-auto border-2 border-amber/70 bg-ink/85 px-4 py-2 text-[12px] font-black uppercase tracking-wide text-amber sm:hidden"
+                  className="gp-btn display pointer-events-auto border-2 border-amber/70 bg-ink/85 px-3 text-[12px] font-black uppercase tracking-wide text-amber sm:hidden"
                   data-testid="jump-btn"
                 >
                   Jump
                 </button>
               )}
+              <div className="min-w-0 flex-1">
+                <LaneBar ticker={rideTicker()} carHold={hud.lane === 2} holding={!!ride?.state && ride.state.size > 0} passenger={mode === "passenger"} />
+              </div>
               {mode !== "passenger" && !!ride?.state && ride.state.size > 0 && (
                 <button
                   onClick={() => {
                     steerRef.current?.(1);
                     setTargetRef?.current?.(0);
                   }}
-                  className="gp-btn display pointer-events-auto border-2 border-[#d6e2f5] bg-ink/85 px-4 py-2 text-[12px] font-black uppercase tracking-wide text-bone"
+                  className="gp-btn display pointer-events-auto border-2 border-[#d6e2f5] bg-ink/85 px-3 text-[12px] font-black uppercase leading-tight tracking-wide text-bone"
                   data-testid="sell-now"
                 >
                   Sell now
                 </button>
               )}
-              <span className="min-w-0 flex-1 text-center text-[11.5px] leading-tight text-flat">
+            </div>
+            {(mode === "passenger" || fb.coach) && (
+              <div className="text-center text-[11.5px] leading-tight text-flat" data-testid="ride-keys">
                 {mode === "passenger" ? (
                   "Autopilot drives and trades. Exit sells and ends the ride."
                 ) : (
                   <>
-                    <span className="sm:hidden">Tap left or right to change lanes. Hold for speed.</span>
-                    <span className="hidden sm:inline">Arrow keys steer · Space jumps a red car · Up and down for speed · P pauses</span>
+                    <span className="sm:hidden">Tap the left or right side to change lanes. Hold for speed.</span>
+                    <span className="hidden sm:inline">Arrow keys or A and D change lanes · Space jumps a red car · Up and down for speed · P pauses</span>
                   </>
                 )}
-              </span>
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}

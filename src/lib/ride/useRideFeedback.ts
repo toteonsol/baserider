@@ -104,9 +104,9 @@ export function useRideFeedback(o: {
         if (e.reason === "take") {
           sfx.coin();
           sfx.draft();
-          setMoment({ kind: "take", title: "Take profit", line: `Sold for ${money(e.usd)}, ${money(e.pnl, true)} on this trade`, tx: e.tx, until: Date.now() + 4200 });
+          setMoment({ kind: "take", title: "Take profit", line: `Sold for ${money(e.usd)}, ${money(e.pnl, true)} on this trade. To buy again, move left, then right.`, tx: e.tx, until: Date.now() + 4200 });
         } else if (e.reason === "stop") {
-          setMoment({ kind: "stop", title: "Stopped out", line: `Loss capped at ${money(Math.abs(Math.min(0, e.pnl)))}. Sold for ${money(e.usd)}.`, tx: e.tx, until: Date.now() + 4200 });
+          setMoment({ kind: "stop", title: "Stopped out", line: `Loss capped at ${money(Math.abs(Math.min(0, e.pnl)))}. Sold for ${money(e.usd)}. To buy again, move left, then right.`, tx: e.tx, until: Date.now() + 4200 });
         } else if (e.reason === "loss-limit") {
           setMoment({ kind: "loss-limit", title: "Max loss reached", line: `Sold for ${money(e.usd)}. The ride ends here, as you set it.`, tx: e.tx, until: Date.now() + 4200 });
         }

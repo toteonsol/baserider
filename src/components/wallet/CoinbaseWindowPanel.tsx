@@ -108,7 +108,7 @@ export function CoinbaseWindowPanel() {
 
 function Shell({ children, testid }: { children: React.ReactNode; testid: string }) {
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[130] flex justify-center p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:bottom-6" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[130] flex justify-center p-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:bottom-4 sm:justify-end sm:pr-6" role="status" aria-live="polite">
       <div className="pointer-events-auto w-full max-w-[440px] border-2 border-[#0052FF] bg-ink-soft p-4 shadow-[0_18px_60px_rgba(0,0,0,.65)]" data-testid={testid}>
         {children}
       </div>
