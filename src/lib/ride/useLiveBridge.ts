@@ -11,7 +11,8 @@
  *                       setTargetRef (+1 HOLD, 0 or -1 CASH).
  *   cancelApproval()    "Not now" on the Ready screen: the permission is
  *                       revoked by the ride account, no popup.
- *   flattenRef()        Exit: sell and end
+ *   flattenRef()        Exit: end the ride (no sale; a held position asks
+ *                       Keep holding or Sell: hold)
  *   crashRef()          a crash in the game: counted, never a trade
  *   close               after the ride: everything in the ride account goes
  *                       home to the Base Account and the permission is revoked
@@ -87,6 +88,10 @@ export function useLiveBridge(asset: string) {
   const [close, setClose] = useState<RideClose | null>(null);
   const engine = useRef<RideEngine | null>(null);
   const passenger = useRef(new Passenger());
+  /** the ride ended holding stock: Keep holding or Sell (null when there is nothing to choose) */
+  const [hold, setHold] = useState<{ busy: boolean; error: string | null } | null>(null);
+  const holdRef = useRef<{ keep: () => void; sell: () => Promise<void> } | null>(null);
+  const settled = useRef<RideEngine | null>(null);
 
   const setTargetRef = useRef<((side: number) => void) | null>(null);
   const flattenRef = useRef<(() => void) | null>(null);
@@ -196,32 +201,53 @@ export function useLiveBridge(asset: string) {
     const e = new RideEngine(exec, rideRails);
     let seen = 0;
     const autopilot = modeRef.current === "passenger";
+    // the ride's end: everything goes home, the permission is revoked, the receipt is saved and posted
+    const settle = (s: RideState) => {
+      if (settled.current === e) return;
+      settled.current = e;
+      setHold(null);
+      // the ride account sends everything home and revokes the permission: no popup
+      setClose({ status: "closing", usdc: 0, stocks: [], tx: null, revoked: false, endsAt: grant.endsAt });
+      void closeRide(grant)
+        .then(setClose)
+        .catch((err) => setClose({ status: "failed", usdc: 0, stocks: [], tx: null, revoked: false, endsAt: grant.endsAt, error: errLine(err) }))
+        .finally(() => void wallet.refresh());
+      const rec = saveReceipt(s, { asset: stock, mode: "live", autopilot, rails: e.rails, owner, lastMid: feedRef.current.mid });
+      setReceipt(rec);
+      logActivity({ owner, kind: "ride", route: "passkey", receipt: rec });
+      if (s.fills.length) {
+        submitLiveRide({
+          owner,
+          mode: autopilot ? "passenger" : "drive",
+          asset: stock,
+          volume: s.volume,
+          fees: s.fees,
+          pnl: rec.net,
+          fills: s.fills.length,
+          txids: takeRideTxids(),
+        });
+      }
+    };
+    holdRef.current = {
+      keep: () => {
+        e.keepHeld();
+        settle(e.state);
+      },
+      sell: async () => {
+        setHold({ busy: true, error: null });
+        const sold = await e.sellHeld(feedRef.current.mid);
+        if (sold) settle(e.state);
+        else setHold({ busy: false, error: e.state.lastBlock ? `${e.state.lastBlock.title}. ${e.state.lastBlock.line}` : "The sell did not go through." });
+      },
+    };
     e.subscribe((s) => {
       setState(s);
       // collect every fill's tx before a final submit can take the trail
       for (; seen < s.fills.length; seen++) pushRideTx(s.fills[seen].txid);
       if (s.status === "ended" && engine.current === e) {
-        // the ride account sends everything home and revokes the permission: no popup
-        setClose({ status: "closing", usdc: 0, stocks: [], tx: null, revoked: false, endsAt: grant.endsAt });
-        void closeRide(grant)
-          .then(setClose)
-          .catch((err) => setClose({ status: "failed", usdc: 0, stocks: [], tx: null, revoked: false, endsAt: grant.endsAt, error: errLine(err) }))
-          .finally(() => void wallet.refresh());
-        const rec = saveReceipt(s, { asset: stock, mode: "live", autopilot, rails: e.rails, owner, lastMid: feedRef.current.mid });
-        setReceipt(rec);
-        logActivity({ owner, kind: "ride", route: "passkey", receipt: rec });
-        if (s.fills.length) {
-          submitLiveRide({
-            owner,
-            mode: autopilot ? "passenger" : "drive",
-            asset: stock,
-            volume: s.volume,
-            fees: s.fees,
-            pnl: rec.net,
-            fills: s.fills.length,
-            txids: takeRideTxids(),
-          });
-        }
+        // nothing sells by itself at the end: a ride still holding asks Keep holding or Sell first
+        if (s.heldAtEnd) setHold({ busy: false, error: null });
+        else settle(s);
       }
       const f = s.fills[s.fills.length - 1];
       realRef.current = {
@@ -260,13 +286,15 @@ export function useLiveBridge(asset: string) {
   const disarm = useCallback(async () => {
     const e = engine.current;
     if (e && e.state.status === "riding") await e.end(feedRef.current.mid, "rider");
+    // leaving the result without choosing: Keep holding (the stock goes home, no sale)
+    if (hold && !hold.busy) holdRef.current?.keep();
     engine.current = null;
     setTargetRef.current = null;
     flattenRef.current = null;
     crashRef.current = null;
     setArmed(false);
     void wallet.refresh();
-  }, [wallet]);
+  }, [wallet, hold]);
 
   // the heartbeat: every feed sample ticks the engine (rails, stop, reconcile)
   useEffect(() => {
@@ -305,7 +333,7 @@ export function useLiveBridge(asset: string) {
     }
   }, [armed, state?.status, wallet]);
 
-  // leaving the screen sells (closing the tab cannot: the ride account signs in this page)
+  // leaving the screen ends the ride; a held position stays in the ride account (Money moves it home)
   useEffect(
     () => () => {
       const e = engine.current;
@@ -352,6 +380,8 @@ export function useLiveBridge(asset: string) {
     state,
     signal: readSignal(feed.series, feed.flow),
     refs: { setTargetRef, flattenRef, crashRef, realRef },
+    /** the ride ended holding stock: the rider's choice */
+    hold: hold ? { ...hold, keep: () => holdRef.current?.keep(), sell: () => void holdRef.current?.sell() } : null,
   };
 }
 

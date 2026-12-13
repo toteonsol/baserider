@@ -34,6 +34,7 @@ export function RideResult({
   qa,
   close,
   budget,
+  hold,
   onRideAgain,
   onDone,
 }: {
@@ -48,6 +49,8 @@ export function RideResult({
   close?: RideClose | null;
   /** the ride's budget and what it had left at the end */
   budget?: { budget: number; left: number } | null;
+  /** the ride ended holding stock: Keep holding or Sell */
+  hold?: { busy: boolean; error: string | null; keep: () => void; sell: () => void } | null;
   onRideAgain: () => void;
   onDone: () => void;
 }) {
@@ -108,12 +111,30 @@ export function RideResult({
                     <span className={`font-telemetry text-right text-[13px] font-bold ${r.pnl == null ? "text-flat" : tone(r.pnl)}`}>{r.pnl == null ? "" : money(r.pnl, true)}</span>
                   </li>
                 ))}
-                {holding && (
-                  <li className="py-2 text-[12.5px] leading-snug text-bone">The last sell did not go through, so the stock went home to your Base Account as it is. Sell it in Money.</li>
+                {holding && !hold && (
+                  <li className="py-2 text-[12.5px] leading-snug text-bone">You kept holding. The stock goes home to your Base Account as it is; sell it any time in Money.</li>
                 )}
               </ol>
             )}
           </div>
+
+          {hold && state && state.size !== 0 && (
+            <div className="mt-3 border-2 border-[#4d8bff] bg-[#0052FF]/10 px-3 py-2.5" data-testid="result-hold">
+              <div className="display text-[12px] font-black uppercase text-bone">You still hold {t}</div>
+              <p className="mt-0.5 text-[12.5px] leading-snug text-bone">
+                {Math.abs(state.size).toLocaleString("en-US", { maximumFractionDigits: 6 })} {t}, bought at ${state.entryPx.toFixed(2)}. Nothing was sold by itself. Keep holding sends it home to your Base Account; Sell sells it now, with no popup.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button disabled={hold.busy} onClick={hold.keep} className="display border-2 border-[#0052FF] bg-[#0052FF] px-4 py-2 text-[12px] font-black uppercase text-white disabled:opacity-50" data-testid="result-keep">
+                  Keep holding
+                </button>
+                <button disabled={hold.busy} onClick={hold.sell} className="display border-2 border-blood px-4 py-2 text-[12px] font-black uppercase text-bone hover:bg-blood/15 disabled:opacity-50" data-testid="result-sell">
+                  {hold.busy ? "Selling on Base" : "Sell"}
+                </button>
+              </div>
+              {hold.error && <p className="mt-1.5 text-[12px] text-blood">{hold.error}</p>}
+            </div>
+          )}
 
           {/* 2 · total P/L and why it ended */}
           <div className="mt-3 grid grid-cols-2 border-2 border-steel">

@@ -29,7 +29,20 @@ async function run(path: number[], targets: Record<number, -1 | 0 | 1>, r = rail
   const e = await run([100, 100, 101, 102], { 0: 1 });
   check("long opens on target and tracks P&L", e.state.band === 1 && e.state.size > 0);
   await e.end(102);
-  check("end flattens and books the gain", e.state.size === 0 && e.state.realized > 0 && e.state.status === "ended");
+  check("the timer or Exit never sells by itself: the ride ends holding, and asks", e.state.size > 0 && e.state.heldAtEnd && e.state.status === "ended" && e.state.fills.length === 1);
+  check("sell after the ride flattens and books the gain", (await e.sellHeld(102)) && e.state.size === 0 && e.state.realized > 0 && !e.state.heldAtEnd);
+  check("a second sell after the ride does nothing", !(await e.sellHeld(102)) && e.state.fills.length === 2);
+}
+{
+  const e = await run([100, 100, 101], { 0: 1 });
+  await e.end(101, "rider");
+  e.keepHeld();
+  check("keep holding after the ride: still holds, no sell, no question left", e.state.size > 0 && !e.state.heldAtEnd && e.state.fills.length === 1);
+}
+{
+  const e = await run([100, 100, 100], {});
+  await e.end(100);
+  check("a ride in cash ends with nothing to choose", !e.state.heldAtEnd && e.state.size === 0);
 }
 {
   const e = await run([100, 100, 97], { 0: 1 });
@@ -64,7 +77,9 @@ async function run(path: number[], targets: Record<number, -1 | 0 | 1>, r = rail
   }
   check("a declined sell is asked once", asks === 1 && e.state.band === 1);
   await Promise.all([e.end(87), e.end(87)]);
-  check("ending asks once more, once", asks === 2 && e.state.status === "ended");
+  check("ending does not sell by itself, and ends once", asks === 1 && e.state.status === "ended" && e.state.heldAtEnd);
+  await e.sellHeld(87);
+  check("the rider's Sell after the ride asks once more, and a refusal keeps holding", asks === 2 && e.state.size > 0 && e.state.heldAtEnd);
 }
 {
   const c = clampRails({ clipUsd: 10_000, stopPct: 50, takePct: 0, lossLimitUsd: 999, durationSec: 99_999, throttleMs: 0 });

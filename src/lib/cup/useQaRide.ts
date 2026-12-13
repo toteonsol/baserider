@@ -49,6 +49,8 @@ function qaExecutor(budgetUsd: number): Executor {
 export function useQaRide(feed: MarketView, rails: Rails, budgetUsd: number) {
   const [state, setState] = useState<RideState | null>(null);
   const [armed, setArmed] = useState(false);
+  const [hold, setHold] = useState<{ busy: boolean; error: string | null } | null>(null);
+  const ended = useRef<RideEngine | null>(null);
   const engine = useRef<RideEngine | null>(null);
   const setTargetRef = useRef<((side: number) => void) | null>(null);
   const flattenRef = useRef<(() => void) | null>(null);
@@ -92,6 +94,8 @@ export function useQaRide(feed: MarketView, rails: Rails, budgetUsd: number) {
         note: null,
       };
       if (s.status === "ended") {
+        ended.current = e;
+        setHold(s.heldAtEnd ? { busy: false, error: null } : null);
         setTargetRef.current = null;
         flattenRef.current = null;
         crashRef.current = null;
@@ -134,5 +138,17 @@ export function useQaRide(feed: MarketView, rails: Rails, budgetUsd: number) {
     return () => clearInterval(id);
   }, [armed]);
 
-  return { armed, start, disarm, state, mid, refs: { setTargetRef, flattenRef, crashRef, realRef } };
+  // the ride ended holding stock: Keep holding or Sell, as a live ride
+  const keep = useCallback(() => {
+    ended.current?.keepHeld();
+    setHold(null);
+  }, []);
+  const sell = useCallback(() => {
+    const e = ended.current;
+    if (!e) return;
+    setHold({ busy: true, error: null });
+    void e.sellHeld(feedRef.current.mid).then((ok) => setHold(ok ? null : { busy: false, error: "The sell did not go through." }));
+  }, []);
+
+  return { armed, start, disarm, state, mid, refs: { setTargetRef, flattenRef, crashRef, realRef }, hold: hold ? { ...hold, keep, sell } : null };
 }

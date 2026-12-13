@@ -120,7 +120,7 @@ export function useRideFeedback(o: {
             ? ""
             : b.side === "buy"
               ? " To try again, move left, then right."
-              : " Still holding. Tap Sell now to try again; the ride's end sells too.";
+              : " Still holding. Tap Sell now to try again; at the end you choose Keep holding or Sell.";
         push({ kind: "blocked", tone: "warn", title: b.side === "buy" ? `No buy: ${b.title}` : `No sell: ${b.title}`, line: `${b.line}${retry}`, raw: b.raw, tx: b.tx });
       }
     }

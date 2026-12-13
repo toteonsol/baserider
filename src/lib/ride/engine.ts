@@ -10,10 +10,13 @@
  * moving to CASH sells everything this ride holds. One buy per entry, so the
  * entry price, the take-profit and the stop always belong to one clear trade.
  *
- * Real sells happen for six reasons only: the rider's choice of side
+ * Real sells happen for five reasons only: the rider's choice of side
  * ("player" / "passenger"), take profit ("take"), the stop ("stop"), max loss
- * ("loss-limit"), the timer and Exit ("end"). Nothing else trades. A crash in
- * the game is counted (crash()) and costs Cup points, never a trade.
+ * ("loss-limit"), and the rider's Sell after the ride ("end", sellHeld).
+ * The timer and Exit end the ride WITHOUT selling: a ride that still holds
+ * stock ends with heldAtEnd, and the rider chooses Keep holding or Sell.
+ * Nothing else trades. A crash in the game is counted (crash()) and costs Cup
+ * points, never a trade.
  *
  * Live, the ride account sends each swap with no popup inside the ride's
  * budget. A buy that fails leaves the ride in cash and says why; a sell that
@@ -138,6 +141,8 @@ export interface RideState {
   cashLeft: number | null;
   lastError: string;
   lastBlock: Block | null;
+  /** the ride ended still holding stock: the rider chooses Keep holding or Sell (nothing sells by itself, except max loss) */
+  heldAtEnd: boolean;
 }
 
 export const freshState = (): RideState => ({
@@ -166,6 +171,7 @@ export const freshState = (): RideState => ({
   cashLeft: null,
   lastError: "",
   lastBlock: null,
+  heldAtEnd: false,
 });
 
 export const unrealized = (s: RideState, mid: number) => (s.size && mid ? s.size * (mid - s.entryPx) : 0);
@@ -356,7 +362,7 @@ export class RideEngine {
     this.emit();
   }
 
-  /** End the ride and sell. Safe to call more than once; sells once. */
+  /** End the ride. Only max loss sells; otherwise a held position waits for the rider's choice. Safe to call more than once. */
   end(mid: number, reason = "end"): Promise<void> {
     if (this.state.status === "ended") return Promise.resolve();
     return (this.ending ??= this.finish(mid, reason));
@@ -364,14 +370,35 @@ export class RideEngine {
 
   private async finish(mid: number, reason: string) {
     const s = this.state;
-    s.target = 0;
     s.endReason = reason;
-    // wait out an in-flight swap, then sell
+    // wait out an in-flight swap
     await Promise.resolve();
     while (s.busy) await new Promise((r) => setTimeout(r, 250));
-    if (s.size) await this.closeNow(mid, reason === "loss-limit" ? "loss-limit" : "end");
+    if (s.size && reason === "loss-limit") {
+      s.target = 0;
+      await this.closeNow(mid, "loss-limit");
+    }
+    s.target = s.band;
+    s.heldAtEnd = s.size !== 0;
     s.status = "ended";
     s.endedAt = Date.now();
+    this.emit();
+  }
+
+  /** After the ride: the rider chose Sell. Sells what the ride holds; false when nothing was sold. */
+  async sellHeld(mid: number): Promise<boolean> {
+    const s = this.state;
+    if (s.status !== "ended" || !s.size || s.busy) return false;
+    await this.closeNow(mid, "end");
+    s.heldAtEnd = s.size !== 0;
+    this.emit();
+    return s.size === 0;
+  }
+
+  /** After the ride: the rider chose Keep holding. */
+  keepHeld() {
+    if (this.state.status !== "ended") return;
+    this.state.heldAtEnd = false;
     this.emit();
   }
 }

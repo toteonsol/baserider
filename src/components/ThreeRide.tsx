@@ -395,6 +395,8 @@ export interface RideFeed {
   account?: { budget: number; left: number } | null;
   /** after the ride: the ride account sends everything home and revokes its permission */
   close?: RideClose | null;
+  /** the ride ended holding stock: nothing sold by itself, the rider chooses */
+  hold?: { busy: boolean; error: string | null; keep: () => void; sell: () => void } | null;
   onRideAgain: () => void;
 }
 
@@ -546,9 +548,9 @@ function DisarmPill({ onStop }: { onStop: () => void }) {
           ? "border border-blood bg-blood/20 text-blood"
           : "bg-[#0052FF] text-white"
       }`}
-      title="end the ride · the ride sells what it holds, no popup"
+      title="end the ride · nothing sells by itself: if you hold, you choose Keep holding or Sell"
     >
-      {confirm ? "Tap again: sell and end" : "● Live · end ride"}
+      {confirm ? "Tap again to end" : "● Live · end ride"}
     </button>
   );
 }
@@ -789,9 +791,9 @@ export default function ThreeRide({
     if (overRef.current || endingRef.current) return;
     endingRef.current = true;
     const st = rideRef.current?.state;
-    if (modeRef.current !== "passenger") flattenRef?.current?.(); // safety first: no position outlives the ride
+    if (modeRef.current !== "passenger") flattenRef?.current?.(); // ends the engine; a held position asks Keep holding or Sell on the result
     if (st && st.status === "riding" && modeRef.current !== "passenger") {
-      setEnding(true); // the sell is out to the wallet · the result follows the engine
+      setEnding(true); // an in-flight swap may still land · the result follows the engine
       return;
     }
     finalize();
@@ -3986,7 +3988,7 @@ export default function ThreeRide({
             {(mode === "passenger" || fb.coach) && (
               <div className="text-center text-[11.5px] leading-tight text-flat" data-testid="ride-keys">
                 {mode === "passenger" ? (
-                  "Autopilot drives and trades. Exit sells and ends the ride."
+                  "Autopilot drives and trades. Exit ends the ride; if you hold, you choose Keep holding or Sell."
                 ) : (
                   <>
                     <span className="sm:hidden">Tap the left or right side to change lanes. Hold for speed.</span>
@@ -4189,7 +4191,7 @@ export default function ThreeRide({
             <div className="display flex items-center justify-center gap-2 text-2xl font-extrabold text-bone"><GameIcon name="pause" /> PAUSED</div>
             <p className="mt-2 text-[13px] leading-snug text-flat">
               {ride?.state && ride.state.size > 0
-                ? `You still hold ${rideTicker()}. Take profit, stop, max loss and the timer keep watching the price while you are paused. Exit sells and ends the ride.`
+                ? `You still hold ${rideTicker()}. Take profit, stop, max loss and the timer keep watching the price while you are paused. Exit ends the ride, and you choose Keep holding or Sell.`
                 : "You are in cash. The ride timer keeps running. Resume to steer, or exit to end the ride."}
             </p>
             <div className="mt-4 flex gap-2">
@@ -4209,13 +4211,13 @@ export default function ThreeRide({
           </div>
         </div>
       )}
-      {/* ENDING · the closing sell is out to the wallet; the result follows the engine */}
+      {/* ENDING · an in-flight swap may still land; the result follows the engine */}
       {ending && !over && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/85 p-5 backdrop-blur-sm" data-testid="ride-ending">
           <div className="w-full max-w-[360px] border-2 border-steel bg-ink-soft p-5 text-center">
             <div className="display text-[18px] font-black uppercase text-bone">Closing your ride</div>
             <p className="mt-2 text-[12.5px] leading-snug text-flat">
-              {ride?.state?.size ? `Selling your ${rideTicker()} on Base, no popup.` : "Wrapping up your last swap."} Your result shows when it lands.
+              Wrapping up your last swap. Nothing sells by itself: if you hold {rideTicker()}, you choose Keep holding or Sell next.
             </p>
             <button onClick={finalize} className="mt-4 w-full border-2 border-steel py-2 text-[11.5px] font-bold uppercase text-flat hover:text-bone">
               Show my result now
@@ -4234,6 +4236,7 @@ export default function ThreeRide({
           dareBonus={dareBonus}
           qa={!!ride?.qa}
           close={ride?.close ?? null}
+          hold={ride?.hold ?? null}
           budget={ride?.account ?? null}
           onRideAgain={() => (ride ? ride.onRideAgain() : onExit())}
           onDone={onExit}
