@@ -1,13 +1,12 @@
 "use client";
 /**
- * CHALLENGE A FRIEND · on the practice run-over card only. Shows the verdict
- * against an incoming challenge (same market), and builds the rider's own
- * challenge link to send. Never touches live trading.
+ * DARE A FRIEND · on the ride result. Shows the verdict against an incoming
+ * dare (same stock), and builds the rider's own dare link to send.
  */
 import { useState } from "react";
 import { isStock } from "@/lib/base/config";
 import { bannerLine, buildChallengeUrl, compareChallenge, postText, type Challenge } from "@/lib/game/challenge";
-import { riderAlias } from "@/lib/game/riderName";
+import { me } from "@/lib/cup/store";
 import { myCode } from "@/lib/game/referral";
 import { postChallengeToX, shareLink } from "@/lib/share";
 
@@ -15,7 +14,7 @@ export function ChallengeCard({ points, stock, challenge }: { points: number; st
   const [note, setNote] = useState<string | null>(null);
   if (!isStock(stock)) return null;
   const code = myCode();
-  const url = buildChallengeUrl(location.origin, { name: riderAlias(code).name, pts: points, stock }, code);
+  const url = buildChallengeUrl(location.origin, { name: me().name, pts: points, stock }, code);
   if (!url) return null;
   const vs = challenge && challenge.stock === stock ? compareChallenge(challenge, points) : null;
   const text = postText(points, stock);
@@ -25,46 +24,69 @@ export function ChallengeCard({ points, stock, challenge }: { points: number; st
     if (r !== "failed") setTimeout(() => setNote(null), 2200);
   };
   return (
-    <div className="mt-3 border-2 border-sky/60 bg-sky/5 p-3 text-left" data-testid="challenge-card">
+    <div className="mt-4 border-2 border-[#0052FF]/70 bg-[#0052FF]/5 p-3 text-left" data-testid="challenge-card">
       {vs && (
-        <div className={`display text-[14px] font-black uppercase tracking-wide ${vs.won ? "text-chart" : "text-amber"}`}>
+        <div className={`display text-[14px] font-black uppercase tracking-wide ${vs.won ? "text-bone" : "text-flat"}`}>
           {vs.line}
         </div>
       )}
       <p className={`${vs ? "mt-1 " : ""}text-[12px] leading-snug text-flat`}>
-        {vs ? "Same market for them. Their move." : "Send this exact market to a friend. They ride it right now and try to beat your score."}
+        {vs ? `Same stock for them. Their move.` : `Send your ${points.toLocaleString("en-US")} Cup points on ${stock.replace(/c$/, "")} to a friend. They ride it live, right now, and try to beat it.`}
       </p>
       <div className="mt-2.5 flex flex-wrap gap-2">
         <button
           onClick={() => void send()}
-          className="gp-btn display border-2 border-sky bg-sky/15 px-3.5 py-2 text-[11.5px] font-black uppercase tracking-wide text-sky hover:bg-sky hover:text-ink"
+          className="gp-btn display border-2 border-[#0052FF] bg-[#0052FF] px-3.5 py-2 text-[11.5px] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85"
         >
-          {note ?? (vs ? "Send it back" : "Challenge a friend")}
+          {note ?? (vs ? "Send it back" : "Dare a friend")}
         </button>
         <button
           onClick={() => postChallengeToX(text, url)}
           className="gp-btn display border-2 border-steel px-3.5 py-2 text-[11.5px] font-bold uppercase tracking-wide text-flat hover:border-papaya hover:text-papaya"
         >
-          Post challenge on X
+          Post dare on X
         </button>
       </div>
     </div>
   );
 }
 
-/** Above the start button when someone opened a challenge link. */
-export function ChallengeBanner({ challenge, onRide }: { challenge: Challenge; onRide: () => void }) {
+/** On the home screen when someone opened a dare link. Every ride is live, so
+ *  a visitor without a connected wallet connects first. */
+export function ChallengeBanner({
+  challenge,
+  connected,
+  blocked,
+  onRide,
+  onConnect,
+}: {
+  challenge: Challenge;
+  connected: boolean;
+  blocked: boolean;
+  onRide: () => void;
+  onConnect: () => void;
+}) {
   return (
-    <div className="gp-e2 mx-auto mt-6 w-full max-w-[560px] border-2 border-sky bg-ink-soft/90 p-4 text-left" role="region" aria-label="challenge" data-testid="challenge-banner">
-      <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-sky">You were challenged</div>
-      <p className="mt-1.5 text-[14px] font-bold leading-snug text-bone">{bannerLine(challenge)}</p>
-      <p className="mt-1 text-[11.5px] text-flat">Practice ride, free. No wallet, no money.</p>
-      <button
-        onClick={onRide}
-        className="gp-btn gp-btn-primary display mt-3 border-2 border-sky bg-sky px-4 py-2 text-[12px] font-black uppercase tracking-wide text-ink"
-      >
-        ▶ Take the challenge
-      </button>
+    <div className="relative z-10 mx-auto mt-2 w-full border-2 border-[#0052FF] bg-ink-soft/95 p-4 text-left" role="region" aria-label="dare" data-testid="challenge-banner">
+      <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-[#4d8bff]">You were dared</div>
+      <p className="mt-1.5 text-[15px] font-bold leading-snug text-bone">{bannerLine(challenge)}</p>
+      {blocked ? (
+        <p className="mt-2 text-[12.5px] text-flat">Live riding isn&apos;t available in your region, so this dare stays closed here.</p>
+      ) : connected ? (
+        <>
+          <p className="mt-1 text-[12px] text-flat">A live ride from your own wallet. Beat it and the win adds Cup points.</p>
+          <button onClick={onRide} className="gp-btn gp-btn-primary display mt-3 border-2 border-[#0052FF] bg-[#0052FF] px-4 py-2 text-[12px] font-black uppercase tracking-wide text-white">
+            Take the dare
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-[12px] text-flat">Every ride is live, from your own wallet on Base.</p>
+          <button onClick={onConnect} className="gp-btn gp-btn-primary display mt-3 border-2 border-[#0052FF] bg-[#0052FF] px-4 py-2 text-[12px] font-black uppercase tracking-wide text-white">
+            Connect your wallet to take the challenge
+          </button>
+        </>
+      )}
     </div>
   );
 }

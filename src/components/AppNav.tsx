@@ -4,11 +4,11 @@
  * AppNav: plain-word destinations. Bottom tab bar on phones, left rail on
  * wide screens. Hidden while driving.
  */
-import { useEffect, useState } from "react";
+
 import { motion, useReducedMotion } from "framer-motion";
 import Logomark from "./brand/Logomark";
 import Icon from "./brand/Icon";
-import { career } from "@/lib/game/rideLog";
+import { useCup } from "@/lib/cup/useCup";
 import AnimatedNumber from "./AnimatedNumber";
 import { useT } from "@/lib/i18n";
 
@@ -43,18 +43,9 @@ export default function AppNav({
 }) {
   const reduce = useReducedMotion();
   const tr = useT();
-  // POINTS, ALWAYS ON SCREEN · a running score you can see climbing.
-  const [pts, setPts] = useState<number | null>(null);
-  useEffect(() => {
-    const read = () => setPts(career().points);
-    read();
-    const t = setInterval(read, 4000);
-    window.addEventListener("focus", read);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener("focus", read);
-    };
-  }, []);
+  // CUP POINTS, ALWAYS ON SCREEN · this week's score, climbing with every live trade
+  const cup = useCup();
+  const pts = cup.ready ? cup.week.total : null;
   const item = (active = false) =>
     `display relative flex min-h-[40px] shrink-0 items-center gap-3 rounded-lg px-3.5 text-[13.5px] font-bold transition active:scale-[0.98] lg:w-full lg:justify-start lg:text-[14px] ${
       active ? "text-papaya" : "text-flat hover:bg-ink-soft hover:text-bone"
@@ -92,20 +83,19 @@ export default function AppNav({
         </span>
       </div>
       <div className="flex flex-1 items-center justify-end gap-2 lg:flex-none lg:flex-col lg:items-stretch lg:justify-start lg:gap-0.5">
-        {/* ⚡ QUICK LAUNCH · a ride on one road or many, or a loaded desk
-            event, from wherever you are (⌘K / Ctrl+K) */}
+        {/* RIDE · the ride setup, from wherever you are */}
         <button
-          className="gp-btn display hidden items-center justify-between gap-2 border-2 border-papaya bg-papaya/10 px-3 py-2 text-[12px] font-black uppercase tracking-wide text-papaya hover:bg-papaya hover:text-white lg:mb-3 lg:flex"
+          className="gp-btn display hidden items-center justify-between gap-2 border-2 border-[#0052FF] bg-[#0052FF] px-3 py-2 text-[12px] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85 lg:mb-3 lg:flex"
           onClick={() => window.dispatchEvent(new Event("rtn-quick-launch"))}
-          title={tr("pick a world and ride, practice or live, in seconds")}
+          title="pick a stock and ride it live"
         >
-          <span>⚡ {tr("Quick launch")}</span>
-          <kbd className="font-telemetry text-[10px] font-bold opacity-70">⌘K</kbd>
+          <span>Ride a stock</span>
+          <Icon name="play" size={15} />
         </button>
-        {/* PLAY */}
-        <button className={item(tab === "home")} {...(tab === "home" ? { "aria-current": "page" as const } : {})} onClick={onHome} title={tr("the games · free practice, the daily set")}>
+        {/* THE CUP · home */}
+        <button className={item(tab === "home")} {...(tab === "home" ? { "aria-current": "page" as const } : {})} onClick={onHome} title="the Weekly Stock Cup">
           {here(tab === "home")}
-          <Icon name="arcade" size={17} className="text-papaya" /> <span>{tr("Play")}</span>
+          <Icon name="trophy" size={17} className="text-papaya" /> <span>Cup</span>
         </button>
 
         {/* TRADE · the cockpit, with the two advanced ways to trade under it */}
@@ -139,7 +129,7 @@ export default function AppNav({
         {/* YOU · profile first, then the board and the roads behind it */}
         <button className={item(tab === "you")} {...(tab === "you" ? { "aria-current": "page" as const } : {})} onClick={() => onYou("profile")} title={tr("your stats and history")}>
           {here(tab === "you")}
-          <Icon name="trophy" size={17} className="text-papaya" /> <span>{tr("You")}</span>
+          <Icon name="invite" size={17} className="text-papaya" /> <span>{tr("You")}</span>
         </button>
       </div>
       {/* the running score · a tap goes to the standings */}
@@ -147,14 +137,14 @@ export default function AppNav({
         <button
           onClick={() => onYou("profile")}
           className="gp-btn hidden lg:mt-auto lg:mb-3 lg:flex lg:w-full lg:items-center lg:justify-between lg:border-2 lg:border-steel lg:bg-ink-soft lg:px-3 lg:py-2.5"
-          title={tr("your points")}
+          title="your Cup points this week"
         >
-          <span className="display text-[9.5px] font-bold uppercase tracking-[0.14em] text-flat">{tr("points")}</span>
+          <span className="display text-[9.5px] font-bold uppercase tracking-[0.14em] text-flat">Cup points this week</span>
           <AnimatedNumber value={pts} format={(v) => Math.round(v).toLocaleString()} className="display text-[15px] font-black text-amber" />
         </button>
       )}
       <div className="hidden lg:block lg:px-2 lg:text-[12px] lg:leading-snug lg:text-flat-dim">
-        <span className="font-bold text-flat">Ride a live stock.</span> Dare a friend. Go live with your own wallet when you are ready.
+        <span className="font-bold text-flat">Ride stocks, climb the weekly board,</span> win prizes paid in stock. Bring your friends.
       </div>
       {showHelp && (
         <div className="hidden lg:mt-3 lg:flex lg:gap-1.5 lg:px-1">
@@ -240,22 +230,24 @@ export function MobileTabs({
     <nav aria-label={tr("main menu")} className="fixed inset-x-0 bottom-0 z-[65] flex border-t border-hairline bg-ink/95 pb-[max(6px,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
       <button className={t(tab === "home")} {...(tab === "home" ? { "aria-current": "page" as const } : {})} onClick={onHome}>
         {bar(tab === "home")}
-        <Icon name="arcade" size={19} className={tab === "home" ? "text-papaya" : "text-flat"} />
-        {tr("Play")}
+        <Icon name="trophy" size={19} className={tab === "home" ? "text-papaya" : "text-flat"} />
+        Cup
       </button>
       <button className={t(tab === "trade")} {...(tab === "trade" ? { "aria-current": "page" as const } : {})} onClick={onTrade}>
         {bar(tab === "trade")}
         <Icon name="flag" size={19} className={tab === "trade" ? "text-papaya" : "text-flat"} />
         {tr("Trade")}
       </button>
-      {/* ⚡ the fast lane, in thumb reach on every tab */}
+      {/* RIDE · the ride setup, in thumb reach on every tab */}
       <button
-        className="display relative -mt-4 flex min-w-0 flex-1 flex-col items-center gap-1 text-[clamp(9px,2.8vw,10.5px)] font-black uppercase tracking-[0.04em] text-papaya active:scale-[0.96]"
+        className="display relative -mt-4 flex min-w-0 flex-1 flex-col items-center gap-1 text-[clamp(9px,2.8vw,10.5px)] font-black uppercase tracking-[0.04em] text-bone active:scale-[0.96]"
         onClick={() => window.dispatchEvent(new Event("rtn-quick-launch"))}
-        aria-label={tr("Quick launch")}
+        aria-label="Ride a stock"
       >
-        <span className="grid h-11 w-11 place-items-center border-2 border-papaya bg-ink text-[20px] shadow-[0_0_18px_rgba(77,139,255,.45)]" aria-hidden>⚡</span>
-        {tr("Launch")}
+        <span className="grid h-11 w-11 place-items-center border-2 border-[#0052FF] bg-[#0052FF] text-white shadow-[0_0_18px_rgba(0,82,255,.45)]" aria-hidden>
+          <Icon name="play" size={20} />
+        </span>
+        Ride
       </button>
       <button className={t(tab === "money")} {...(tab === "money" ? { "aria-current": "page" as const } : {})} onClick={onMoney}>
         {bar(tab === "money")}
@@ -264,7 +256,7 @@ export function MobileTabs({
       </button>
       <button className={t(tab === "you")} {...(tab === "you" ? { "aria-current": "page" as const } : {})} onClick={onYou}>
         {bar(tab === "you")}
-        <Icon name="trophy" size={19} className={tab === "you" ? "text-papaya" : "text-flat"} />
+        <Icon name="invite" size={19} className={tab === "you" ? "text-papaya" : "text-flat"} />
         {tr("You")}
       </button>
     </nav>
