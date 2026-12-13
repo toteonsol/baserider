@@ -8,7 +8,8 @@
  * budget, approve it once, then every lane change trades with no popups.
  * Another wallet (Rabby, MetaMask) can fund and withdraw, not ride.
  */
-import { GAS_TOPUP_ETH, MIN_RIDE_GAS_ETH } from "@/lib/ride/budget";
+import { GAS_TOPUP_ETH, MIN_RIDE_GAS_ETH, permissionAllowance } from "@/lib/ride/budget";
+import { fmtUsdcDown } from "@/lib/money/amounts";
 
 export type GateKind = "checking" | "blocked" | "signin" | "needs-base" | "funds" | "size" | "price" | "ready" | "live";
 export type GateAction = "signin" | "money" | "arm" | null;
@@ -24,6 +25,8 @@ export interface GateInput {
   /** the Base Account's ETH and USDC */
   eth: number | null;
   usdc: number | null;
+  /** the Base Account's exact USDC, smallest units (sets the approval amount) */
+  usdcUnits?: bigint | null;
   /** the ride account's ETH (gas), null while reading */
   rideEth: number | null;
   /** a paymaster sponsors the ride account's gas */
@@ -108,11 +111,15 @@ export function rideGate(g: GateInput): Gate {
       cta: "Open Money",
     };
   if (!g.priceReady) return { kind: "price", title: "Reading the live price", line: "Waiting for the stock's pool price on Base.", action: null, cta: null };
-  const short = g.usdc < g.budgetUsd ? ` Your Base Account holds $${g.usdc.toFixed(2)}, so the ride can use that much at most.` : "";
+  // the approval is the budget, capped only by the balance (and the $50 max)
+  const units = g.usdcUnits ?? BigInt(Math.floor(g.usdc * 1e6));
+  const a = permissionAllowance(g.budgetUsd, units);
+  const amount = a.capped === "balance" ? `${fmtUsdcDown(a.units)} USDC` : `$${g.budgetUsd} USDC`;
+  const short = a.capped === "balance" ? ` Your Base Account holds ${fmtUsdcDown(a.units)} USDC, so the approval is that, not $${g.budgetUsd}.` : "";
   return {
     kind: "ready",
     title: "Ready to ride",
-    line: `Approve once in Base Account: a $${g.budgetUsd} USDC budget that ends with this ride${topUp ? `, plus ${GAS_TOPUP_ETH} ETH for gas sent once to your ride account` : ""}. Then every lane change trades with no popups.${short}`,
+    line: `Approve once in your Coinbase window: a ${amount} budget that ends with this ride${topUp ? `, plus ${GAS_TOPUP_ETH} ETH for gas sent once to your ride account` : ""}. Then every lane change trades with no popups.${short}`,
     action: "arm",
     cta: "Approve and ride",
   };

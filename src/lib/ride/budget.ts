@@ -8,13 +8,43 @@
  * still needs: a sell puts its USDC back in the ride account, so the next buy
  * uses that first, and the budget only shrinks by what the ride loses or pays.
  */
-import { MAX_BUDGET_USD, MAX_BUY_USD, MIN_BUDGET_USD, MIN_CLIP_USD } from "@/lib/base/config";
+import { MAX_BUDGET_USD, MAX_BUY_USD, MIN_BUDGET_USD, MIN_CLIP_USD, USDC_DECIMALS } from "@/lib/base/config";
 
 /** Below this much ETH the ride account gets one gas top-up from the Base
  *  Account before a ride (only without a paymaster). What is left stays there
  *  for later rides. */
 export const MIN_RIDE_GAS_ETH = 0.00004;
 export const GAS_TOPUP_ETH = 0.0002;
+/** Below this much ETH the ride account cannot pay for one more trade (a
+ *  trade costs a fraction of a cent on Base), so the buy is refused up front. */
+export const MIN_TRADE_GAS_ETH = 0.000005;
+
+/**
+ * THE APPROVAL AMOUNT · what the spend permission allows, in USDC units.
+ *
+ * It is the budget the rider chose, capped only by what the Base Account
+ * holds right now and by the $50 maximum, and it says which cap applied so
+ * the screens can say so. Asking a wallet to approve more than it holds makes
+ * the wallet show its balance instead of the budget (the 4.999 USDC popup on
+ * a $10 budget), and the ride then fails mid-road when it tries to pull the
+ * rest. Exact bigint arithmetic, no floats.
+ */
+export function permissionAllowance(budgetUsd: number, balanceUnits: bigint | null): { units: bigint; capped: "balance" | "max" | null } {
+  const unit = BigInt(10 ** USDC_DECIMALS);
+  const asked = BigInt(Math.max(0, Math.round(budgetUsd * 100))) * (unit / BigInt(100));
+  const max = BigInt(MAX_BUDGET_USD) * unit;
+  let units = asked;
+  let capped: "balance" | "max" | null = null;
+  if (units > max) {
+    units = max;
+    capped = "max";
+  }
+  if (balanceUnits != null && balanceUnits < units) {
+    units = balanceUnits > BigInt(0) ? balanceUnits : BigInt(0);
+    capped = "balance";
+  }
+  return { units, capped };
+}
 
 /** Extra minutes after the ride timer for the closing sell and the sweep home. */
 export const CLOSE_GRACE_SEC = 10 * 60;

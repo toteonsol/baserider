@@ -18,10 +18,12 @@
  */
 import { encodeFunctionData, erc20Abi, parseEther, parseUnits, type Address, type Hex } from "viem";
 import { base } from "viem/chains";
-import { BASE_RPC, PAYMASTER_URL, STOCKS, STOCK_NAMES, USDC, USDC_DECIMALS } from "@/lib/base/config";
+import { BASE_RPC, MIN_CLIP_USD, PAYMASTER_URL, STOCKS, STOCK_NAMES, USDC, USDC_DECIMALS } from "@/lib/base/config";
 import { balanceOf, publicClient } from "@/lib/wallet/base";
 import { baseProvider, sendRideCalls, type Call } from "@/lib/wallet/baseAccount";
-import { GAS_TOPUP_ETH, MIN_RIDE_GAS_ETH, rideWindowSec } from "./budget";
+import { withPopup } from "@/lib/wallet/popup";
+import { fmtUsdcDown } from "@/lib/money/amounts";
+import { GAS_TOPUP_ETH, MIN_RIDE_GAS_ETH, permissionAllowance, rideWindowSec } from "./budget";
 
 const MIN_RIDE_GAS_WEI = parseEther(String(MIN_RIDE_GAS_ETH));
 const GAS_TOPUP_WEI = parseEther(String(GAS_TOPUP_ETH));
@@ -39,8 +41,10 @@ export interface RideGrant {
   owner: Address;
   sub: Address;
   permission: Permission;
-  /** the budget, USDC smallest units */
+  /** the budget the permission allows, USDC smallest units */
   budget: bigint;
+  /** set when the budget was capped below the rider's choice: by the Base Account's balance, or the $50 maximum */
+  capped?: "balance" | "max" | null;
   /** unix ms when the permission ends */
   endsAt: number;
 }
@@ -101,32 +105,41 @@ export async function openRide({
   // 1 · gas for the ride account, only when it has none and nothing sponsors it
   if (!PAYMASTER_URL && (await publicClient.getBalance({ address: sub })) < MIN_RIDE_GAS_WEI) {
     onStep("gas");
-    const hash = (await p.request({
-      method: "eth_sendTransaction",
-      params: [{ from: owner, to: sub, value: `0x${GAS_TOPUP_WEI.toString(16)}`, data: "0x" }],
-    })) as Hex;
+    const hash = (await withPopup("approve", () =>
+      p.request({
+        method: "eth_sendTransaction",
+        params: [{ from: owner, to: sub, value: `0x${GAS_TOPUP_WEI.toString(16)}`, data: "0x" }],
+      }),
+    )) as Hex;
     const rc = await publicClient.waitForTransactionReceipt({ hash, timeout: 120_000 });
     if (rc.status !== "success") throw new Error("The gas top-up failed on chain. Nothing else was sent.");
   }
 
-  // 2 · the spend permission: USDC, the budget, ends with the ride
+  // 2 · the spend permission: USDC, the budget the rider chose, capped only by
+  // what the Base Account holds right now (read after any gas top-up) and the
+  // $50 maximum. The wallet then shows exactly this number.
+  const held = await balanceOf(USDC, owner).catch(() => null);
+  const { units: budget, capped } = permissionAllowance(budgetUsd, held);
+  if (budget < parseUnits(String(MIN_CLIP_USD), USDC_DECIMALS))
+    throw new Error(`Your Base Account holds ${fmtUsdcDown(held ?? BigInt(0))} USDC, less than one $${MIN_CLIP_USD} buy. Add USDC in Money first. Nothing was approved.`);
   onStep("permission");
   const { requestSpendPermission, prepareSpendCallData } = await sp();
-  const budget = parseUnits(String(budgetUsd), USDC_DECIMALS);
   const now = Date.now();
   const endsAt = now + rideWindowSec(durationSec) * 1000;
-  const permission = (await requestSpendPermission({
-    account: owner,
-    spender: sub,
-    token: USDC,
-    chainId: base.id,
-    allowance: budget,
-    periodInDays: 1,
-    start: new Date(now - 60_000),
-    end: new Date(endsAt),
-    provider: p as never,
-  })) as unknown as Permission;
-  const grant: RideGrant = { owner, sub, permission, budget, endsAt };
+  const permission = (await withPopup("approve", () =>
+    requestSpendPermission({
+      account: owner,
+      spender: sub,
+      token: USDC,
+      chainId: base.id,
+      allowance: budget,
+      periodInDays: 1,
+      start: new Date(now - 60_000),
+      end: new Date(endsAt),
+      provider: p as never,
+    }),
+  )) as unknown as Permission;
+  const grant: RideGrant = { owner, sub, permission, budget, endsAt, capped };
   saveGrant(grant, sub);
 
   // 3 · the ride account registers it on chain (approveWithSignature, the

@@ -212,7 +212,12 @@ check("nobody signed in: Sign in with Base", rideGate(gi({ owner: null, kind: nu
 check("another wallet only: riding needs Base Account", rideGate(gi({ kind: "injected", sub: null })).kind === "needs-base" && rideGate(gi({ kind: "injected" })).action === "signin");
 check("Base Account without a ride account signs in again", rideGate(gi({ sub: null })).action === "signin");
 check("low USDC asks for funds", rideGate(gi({ usdc: 1 })).kind === "funds");
-check("USDC under the budget still rides, and says so", rideGate(gi({ usdc: 4 })).kind === "ready" && /holds \$4\.00/.test(rideGate(gi({ usdc: 4 })).line));
+check("USDC under the budget still rides, and says so", rideGate(gi({ usdc: 4 })).kind === "ready" && /holds 4\.000000 USDC, so the approval is that, not \$10/.test(rideGate(gi({ usdc: 4 })).line));
+check(
+  "the approval named before the popup is the exact balance when it caps the budget (the 4.999 case)",
+  /a 4\.999000 USDC budget/.test(rideGate(gi({ usdc: 4.999, usdcUnits: BigInt(4_999_000) })).line),
+);
+check("a balance above the budget names the budget, whatever the buy size", /a \$10 USDC budget/.test(rideGate(gi({ usdc: 25, clipUsd: 1 })).line));
 check("ride account without gas and a Base Account without ETH asks for funds", rideGate(gi({ rideEth: 0, eth: 0 })).kind === "funds");
 check("ride account without gas: the ready line mentions the one-time top-up", /ETH for gas sent once/.test(rideGate(gi({ rideEth: 0 })).line));
 check("a paymaster skips the gas top-up", rideGate(gi({ rideEth: 0, eth: 0, paymaster: true })).kind === "ready" && !/ETH for gas/.test(rideGate(gi({ rideEth: 0, paymaster: true })).line));
