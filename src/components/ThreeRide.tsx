@@ -7,8 +7,10 @@
  * LiveFeed (flow tints the sky, surges the volcano, biases traffic: green
  * rivals in updrafts, red trucks in dumps).
  *
- * PREVIEW build: score is simulated; the trade reconciler gets wired only if
- * the feel survives contact with players.
+ * Every ride is live: the lane is the rider's position in the stock, the
+ * live bridge turns lane changes into swaps from their own wallet. The ride
+ * shows the take-profit and stop rails as two gates on the road, the market
+ * car (a ghost following the stock's real price), and ends on the result.
  */
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
@@ -17,26 +19,25 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import GameIcon from "./brand/GameIcon";
-import { riderAlias } from "@/lib/game/riderName";
-import Icon from "./brand/Icon";
 import { LiveFeed, getRideAsset, getRidePool, rideTicker } from "@/lib/game/liveFeed";
 import { loadGlb, loadGlbWithClips, fitTo, tintBody, tintAll } from "@/lib/game/glb";
 import { loadSky, type SkyName } from "@/lib/game/sky";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { shareCard, ClipRecorder, HighlightRecorder, postToX } from "@/lib/share";
-import { saveRide, coachTip, career, rideNet, computePoints, type RideRecord } from "@/lib/game/rideLog";
-import { Waterfall } from "./viz/Viz";
+import { shareCard, ClipRecorder, HighlightRecorder } from "@/lib/share";
+import { saveRide, career, type RideRecord } from "@/lib/game/rideLog";
 import { sfx, music, engine, isMuted, setMuted } from "@/lib/game/sfx";
 import { bumpBounty } from "@/lib/game/bounties";
-import { submitRide, fetchPercentile, fetchStreak, fetchTop } from "@/lib/game/backend";
 import RiderHub from "./RiderHub";
-import { inviteLink } from "@/lib/game/referral";
-import { ChallengeCard } from "./ChallengeCard";
-import { ticker, type Challenge } from "@/lib/game/challenge";
+import { ticker, compareChallenge, type Challenge } from "@/lib/game/challenge";
+import type { RideState } from "@/lib/ride/engine";
+import { advanceGhost, freshGhost, ghostVerdict, type GhostState, type GhostVerdict } from "@/lib/cup/ghost";
+import { railLevels, pctToTake, pctToStop, gateZ, takeLabel, stopLabel, nextLearnLine, freshLearn, type LearnMem } from "@/lib/cup/rails";
+import { cupPointsFor } from "@/lib/cup/points";
+import { awardDare } from "@/lib/cup/store";
+import { RideResult } from "./cup/RideResult";
+import { RideHud } from "./cup/RideHud";
 
-/** Career-volume clubs · the progression ladder. Crossing one mid-ride is a
- *  celebrated moment; the HUD always shows the road to the next. */
-import { aiCoach } from "@/lib/game/aiCoach";
+/** Career-volume clubs · crossing one mid-ride is a celebrated moment. */
 import { CLUBS, fmtClub } from "@/lib/game/clubs";
 
 const LANES = [-4.2, 0, 4.2];
@@ -365,6 +366,28 @@ const PAINTS: { club: number; name: string; color: number; metal?: number }[] = 
   { club: 250_000, name: "Void Black", color: 0x15161a, metal: 1 },
 ];
 
+/** The market car's look: the player's car in translucent Base blue, no lights. */
+function ghostify(o: THREE.Object3D, mat: THREE.Material) {
+  o.traverse((n) => {
+    if ((n as THREE.Light).isLight) n.visible = false;
+    const m = n as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.material = Array.isArray(m.material) ? m.material.map(() => mat) : mat;
+    m.castShadow = false;
+  });
+}
+
+/** What the ride needs from the live engine to show the rails and end well. */
+export interface RideFeed {
+  state: RideState | null;
+  takePct: number;
+  stopPct: number;
+  mid: number;
+  flow: number;
+  qa?: boolean;
+  onRideAgain: () => void;
+}
+
 function buildCar(color: number, isTruck = false): THREE.Group {
   const g = new THREE.Group();
   // automotive clearcoat paint · a glossy show-car finish (a lacquer layer over
@@ -493,7 +516,7 @@ function buildCar(color: number, isTruck = false): THREE.Group {
 
 /* stop live WITHOUT leaving the ride · tap once to confirm, tap again to
  * disarm ("leaving game to arm and stop arm doesn't feel organized"). */
-function DisarmPill() {
+function DisarmPill({ onStop }: { onStop: () => void }) {
   const [confirm, setConfirm] = useState(false);
   useEffect(() => {
     if (!confirm) return;
@@ -504,18 +527,18 @@ function DisarmPill() {
     <button
       onClick={() => {
         if (confirm) {
-          window.dispatchEvent(new Event("rtn-disarm-request"));
+          onStop();
           setConfirm(false);
         } else setConfirm(true);
       }}
       className={`pointer-events-auto rounded-sm px-2.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.14em] ${
         confirm
           ? "border border-blood bg-blood/20 text-blood"
-          : "animate-[rtn-pulse_1.2s_infinite] bg-chart text-ink"
+          : "bg-[#0052FF] text-white"
       }`}
-      title="stop live trading · your wallet will ask you to sell any stock this ride holds"
+      title="end the ride · your wallet is asked to sell what this ride holds"
     >
-      {confirm ? "tap again to stop · sells at the pool price" : "● live · tap to stop"}
+      {confirm ? "Tap again: sell and end" : "● Live · end ride"}
     </button>
   );
 }
@@ -531,6 +554,7 @@ export default function ThreeRide({
   mode = "turbo",
   world = "base",
   challenge = null,
+  ride,
 }: {
   onExit: () => void;
   /** leaves the ride and lands in the cockpit, ready to arm. A free lap that
@@ -560,8 +584,10 @@ export default function ThreeRide({
   mode?: "cruise" | "turbo" | "passenger";
   /** which DEX world we're riding · sets the planet's atmosphere. */
   world?: WorldId;
-  /** an incoming practice challenge (from a ?vs= link) to score against */
+  /** an incoming dare (from a ?vs= link) to score against */
   challenge?: Challenge | null;
+  /** the live ride: engine state, rails, price, and the way back to setup */
+  ride?: RideFeed;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState({
@@ -576,9 +602,8 @@ export default function ThreeRide({
     km: 0,
     combo: 1,
     thr: 0,
-    ghost: null as number | null, // meters vs your best-run pace · + = ghost ahead
+    ghost: null as number | null, // metres the market car leads you by · + = market car ahead
   });
-  const [overMeta, setOverMeta] = useState<null | { km: number; best: number; nextClub: number | null; vol: number }>(null);
   const [pop, setPop] = useState<{ txt: string; color: string; id: number } | null>(null);
   const [real, setReal] = useState<{
     volume: number;
@@ -594,40 +619,11 @@ export default function ThreeRide({
   // the ridden stock, live: ticker, price, 5 min and 24h move (read from the pool)
   const [quote, setQuote] = useState<{ mid: number; m5: number; m24: number } | null>(null);
   const [over, setOver] = useState<RideRecord | null>(null);
-  const [pct, setPct] = useState<number | null>(null);
-  const [aiTip, setAiTip] = useState<string | null>(null);
-  // was the engine armed when the run ended? "practice · none of it counted"
-  // on an ARMED run whose quotes simply had not filled yet was a lie
-  const [overArmed, setOverArmed] = useState(false);
   const [muted, setMutedState] = useState(false);
   // progression: career volume BEFORE this ride (live volume stacks on top)
   const careerVolBase = useRef(0);
-  const [streak, setStreak] = useState(0);
-  const [top3, setTop3] = useState<{ rider: string; points: number; realVolume: number }[]>([]);
   useEffect(() => {
     careerVolBase.current = career().realVolume;
-    fetchStreak().then(setStreak).catch(() => {});
-    fetchTop()
-      .then((t) => setTop3(t.slice(0, 3)))
-      .catch(() => {});
-  }, []);
-  // FOMO ticker: other riders' feats drip into the buzz feed while you ride ·
-  // social proof + a target to chase, refreshed every minute.
-  useEffect(() => {
-    let i = 0;
-    const tick = () =>
-      fetchTop()
-        .then((top) => {
-          if (!top.length) return;
-          const t = top[i % Math.min(top.length, 3)];
-          i++;
-          pushBuzz(
-            `${riderAlias(t.rider).name} · ${t.points.toLocaleString()} pts · $${Math.round(t.realVolume).toLocaleString()} vol today. catch them.`);
-        })
-        .catch(() => {});
-    // stock ride: other riders' feats are not the ridden stock's data · off
-    void tick;
-    return;
   }, []);
   const overRef = useRef(false);
   const resetRef = useRef<(() => void) | null>(null);
@@ -671,7 +667,8 @@ export default function ThreeRide({
      pass stock=false and are silenced here, in one place. */
   const pushBuzz = (m: string, stock = false) => {
     if (!stock) return;
-    setBuzz((b) => (b[0] === m ? b : [m, ...b].slice(0, 3)));
+    // one short line at a time: the newest replaces the last
+    setBuzz((b) => (b[0] === m ? b : [m]));
     pushCast(m);
   };
   useEffect(() => {
@@ -740,32 +737,86 @@ export default function ThreeRide({
   const worldRef = useRef<WorldId>(world);
   worldRef.current = world;
 
-  const exitAndRecord = () => {
-    // Leaving mid-run: close the real position, save the ride, and show the
-    // honest closing card (never just vanish · the receipt is the ritual).
-    if (!overRef.current) {
-      const h = hudRef.current;
-      const r = realRef?.current;
-      if (modeRef.current !== "passenger") flattenRef?.current?.(); // safety first: no position outlives the ride (passenger: the engine outlives the picture by design)
-      const rec = saveRide({
-        mode: "3d",
-        live: !!r && r.fills > 0,
-        sim: { volume: h.score, coins: h.coins, dodges: 0, bestStreak: 0, crashes: h.wrecks },
-        real: {
-          fills: r?.fills ?? 0,
-          volume: r?.volume ?? 0,
-          fees: r?.fees ?? 0,
-          pnl: r?.pnl ?? 0,
-        },
-      });
-      if (h.score > 0 || (r?.fills ?? 0) > 0) {
-        overRef.current = true;
-        setOver(rec); // the run-over card doubles as the closing-stats card
-        return;
-      }
-    }
-    onExit();
+  /* ── THE END OF A RIDE ────────────────────────────────────────────────
+     Leaving (exit, three crashes, the rails' timer or max loss) asks the
+     engine to sell what the ride holds, then waits for the engine to finish
+     so the result counts the closing sell too. The result is saved once. */
+  const rideRef = useRef(ride);
+  rideRef.current = ride;
+  const ghostRef = useRef<{ g: GhostState; km: number }>({ g: freshGhost(), km: 0 });
+  const [verdict, setVerdict] = useState<GhostVerdict | null>(null);
+  const [dareBonus, setDareBonus] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const endingRef = useRef(false);
+  const sawRiding = useRef(false);
+  const finalize = () => {
+    if (overRef.current) return;
+    overRef.current = true;
+    const h = hudRef.current;
+    const r = realRef?.current;
+    const stock = getRideAsset();
+    const rec = saveRide({
+      mode: "3d",
+      live: !!r && r.fills > 0,
+      asset: stock,
+      sim: { volume: h.score, coins: h.coins, dodges: 0, bestStreak: 0, crashes: h.wrecks },
+      real: { fills: r?.fills ?? 0, volume: r?.volume ?? 0, fees: r?.fees ?? 0, pnl: r?.pnl ?? 0 },
+    });
+    setVerdict(ghostVerdict(ghostRef.current.km, ghostRef.current.g, rideTicker()));
+    const pts = cupPointsFor({ live: rec.live, points: rec.points, fills: rec.real.fills });
+    let bonus = false;
+    if (challenge && challenge.stock === stock && pts > 0 && compareChallenge(challenge, pts).won)
+      bonus = awardDare(`${challenge.name}|${challenge.pts}|${challenge.stock}`, challenge.stock);
+    setDareBonus(bonus);
+    setEnding(false);
+    setOver(rec);
   };
+  const endRide = () => {
+    if (overRef.current || endingRef.current) return;
+    endingRef.current = true;
+    const st = rideRef.current?.state;
+    if (modeRef.current !== "passenger") flattenRef?.current?.(); // safety first: no position outlives the ride
+    if (st && st.status === "riding" && modeRef.current !== "passenger") {
+      setEnding(true); // the sell is out to the wallet · the result follows the engine
+      return;
+    }
+    finalize();
+  };
+  const endRideRef = useRef(endRide);
+  endRideRef.current = endRide;
+  // the engine ended (the sell landed, the timer ran out, max loss): show the result
+  const rideStatus = ride?.state?.status;
+  useEffect(() => {
+    if (rideStatus === "riding") sawRiding.current = true;
+    if (rideStatus === "ended" && sawRiding.current && !overRef.current) finalize();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideStatus]);
+  const exitAndRecord = endRide;
+  // one short learning line at a time, from this ride's real numbers
+  useEffect(() => {
+    let mem: LearnMem = freshLearn();
+    const id = setInterval(() => {
+      const rf = rideRef.current;
+      const st = rf?.state;
+      if (!rf || !st || overRef.current) return;
+      const f = st.fills.at(-1);
+      const out = nextLearnLine(mem, {
+        ticker: rideTicker(),
+        entry: st.entryPx,
+        size: st.size,
+        mid: rf.mid,
+        takePct: rf.takePct,
+        stopPct: rf.stopPct,
+        flow: rf.flow,
+        fills: st.fills.length,
+        lastFill: f ? { action: f.action === "close" ? "sell" : "buy", px: f.px, reason: f.reason } : null,
+      });
+      mem = out.mem;
+      if (out.line) pushBuzz(out.line, true);
+    }, 1500);
+    return () => clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [missionTxt, setMissionTxt] = useState("");
   const [menuOpen, setMenuOpen] = useState(false); // mobile top-menu collapse
   // 🏆 HUB · persistent stats/leaderboard/referral panel, viewable anytime
@@ -792,6 +843,8 @@ export default function ThreeRide({
       `🎨 ${next.name}${locked > 0 ? ` · ${locked} paint${locked > 1 ? "s" : ""} still locked · climb the clubs` : " · full garage!"}`);
   };
   const [tut, setTut] = useState(false);
+  const tutRef = useRef(false);
+  tutRef.current = tut;
   const [rec, setRec] = useState(false);
   const recRef = useRef<ClipRecorder | null>(null);
   /* 🎬 auto-highlights ride along whenever the broadcast is on air in
@@ -834,9 +887,10 @@ export default function ThreeRide({
 
   const doShare = () =>
     void shareCard({
-      headline: `$${hud.score.toLocaleString()}`,
-      headlineLabel: "game score",
+      headline: `${rideTicker()}`,
+      headlineLabel: "riding live on Base",
       lines: [
+        ["distance", `${hud.km.toFixed(1)} km`],
         ["coins", String(hud.coins)],
         ["top speed", `${hud.speed} km/h`],
         ...(armed && real.fills > 0
@@ -846,7 +900,7 @@ export default function ThreeRide({
             ] as [string, string][])
           : []),
       ],
-      mode: `TURBO 3D · ${getRideAsset()} on Base`,
+      mode: `Weekly Stock Cup · ${rideTicker()} on Base`,
       live: armed && real.fills > 0,
     });
 
@@ -1921,48 +1975,8 @@ export default function ThreeRide({
     const finishRun = () => {
       if (gameOver) return;
       gameOver = true;
-      overRef.current = true;
       sfx.runOver();
-      if (modeRef.current !== "passenger") flattenRef?.current?.(); // real position closes the moment the run ends
-      const h = { score: Math.round(score), coins: coinsGot };
-      const r = realRef?.current;
-      const prevBest = career().bestRidePoints;
-      const rec = saveRide({
-        mode: "3d",
-        live: !!r && r.fills > 0,
-        sim: { volume: h.score, coins: h.coins, dodges: 0, bestStreak: 0, crashes: wrecks },
-        real: { fills: r?.fills ?? 0, volume: r?.volume ?? 0, fees: r?.fees ?? 0, pnl: r?.pnl ?? 0 },
-      });
-      if (rec.points > prevBest && prevBest > 0) pushBuzz("🏆 NEW PERSONAL BEST!");
-      // daily set · the run's harvest counts toward today's bounties
-      bumpBounty("km", dist);
-      bumpBounty("coins", coinsGot);
-      // 👻 beat the ghost at the flag? the new pace curve becomes the rival
-      const hadBest = ghostBest?.km ?? 0;
-      if (dist > hadBest && ghostSamples.length > 3) {
-        ghostBest = { km: dist, curve: [...ghostSamples] };
-        try {
-          localStorage.setItem("rtn-ghost3d", JSON.stringify(ghostBest));
-        } catch {}
-        if (hadBest > 0) {
-          pushBuzz("👻 NEW GHOST SET · your best pace is the new rival");
-          hlRef.current?.highlight("new-best");
-        }
-      }
-      // the so-close pull · exact distances to the next hooks
-      const volNow = career().realVolume;
-      const LADDER = [100, 250, 500, 1_000, 2_500, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000];
-      setOverMeta({
-        km: dist,
-        best: Math.max(hadBest, dist),
-        nextClub: LADDER.find((x) => volNow < x) ?? null,
-        vol: volNow,
-      });
-      setOverArmed(armedRef.current);
-      setOver(rec);
-      submitRide(rec); // global board (no-op until backend configured)
-      void fetchPercentile(rec.points).then(setPct).catch(() => {});
-      void aiCoach(rec, career()).then(setAiTip).catch(() => {});
+      endRideRef.current(); // three crashes end the ride: sell, then the result
     };
 
     // DRIVE AGAIN · reset the run without tearing down the scene
@@ -1999,16 +2013,11 @@ export default function ThreeRide({
       faunaRunT = 0;
       herdOpenerDone = false;
       gemEver = false;
-      // 👻 fresh race against the (possibly new) ghost
-      ghostSamples = [];
-      ghostRunT = 0;
-      ghostSampleCd = 0;
+      // a fresh market car
+      mghost = freshGhost();
       ghostPassed = false;
-      setOverMeta(null);
       setLane(1);
       setOver(null);
-      setPct(null);
-      setAiTip(null);
     };
     const rivals: Rival[] = [];
     const coins: Coin[] = [];
@@ -2599,55 +2608,95 @@ export default function ThreeRide({
         applySegment(i % SEGMENTS.length, true);
     }
 
-    /* 👻 BEAT YOUR GHOST · your best run's pace, materialized. The record run
-     * saves a (t → km) curve; the translucent car holds the CENTER lane at the
-     * live pace delta, so every run is a race against yourself. Passing it
-     * mid-run pays once; beating it at the flag writes the new ghost. */
-    interface GhostSave {
-      km: number;
-      curve: [number, number][];
-    }
-    let ghostBest: GhostSave | null = null;
-    try {
-      ghostBest = JSON.parse(localStorage.getItem("rtn-ghost3d") ?? "null");
-    } catch {
-      /* no ghost yet */
-    }
-    let ghostSamples: [number, number][] = [];
-    let ghostSampleCd = 0;
-    let ghostRunT = 0;
+    /* RACE THE MARKET · the market car follows the ridden stock's real price
+     * path during this ride (src/lib/cup/ghost.ts): faster while the stock
+     * is above its price at the start, slower below, in the lane of the last
+     * move. It is the player's own car in translucent Base blue. */
+    let mghost: GhostState = freshGhost();
     let ghostPassed = false;
     let ghostDeltaM: number | null = null;
     const ghostMat = new THREE.MeshStandardMaterial({
-      color: 0x14122e,
-      emissive: 0x9dbbff,
-      emissiveIntensity: 0.9,
+      color: 0x0052ff,
+      emissive: 0x2f6bff,
+      emissiveIntensity: 0.85,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.34,
+      depthWrite: false,
+      roughness: 0.4,
+      metalness: 0.2,
     });
-    const ghostCar = new THREE.Group();
-    {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.8, 3.4), ghostMat);
-      b.position.y = 0.75;
-      ghostCar.add(b);
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 1.6), ghostMat);
-      cab.position.set(0, 1.35, 0.1);
-      ghostCar.add(cab);
-    }
+    const ghostCar = buildCar(0x0052ff);
+    ghostify(ghostCar, ghostMat);
+    const ghostBody = [...ghostCar.children];
+    void loadGlb("/models/sedan-sports.glb")
+      .then((m) => {
+        fitTo(m, 3.6, "z");
+        m.rotation.y = Math.PI;
+        ghostify(m, ghostMat);
+        ghostBody.forEach((p) => (p.visible = false));
+        ghostCar.add(m);
+      })
+      .catch(() => {});
     ghostCar.visible = false;
     scene.add(ghostCar);
-    const ghostKmAt = (tt: number): number => {
-      const cv = ghostBest?.curve;
-      if (!cv || cv.length === 0) return 0;
-      if (tt <= cv[0][0]) return cv[0][1];
-      for (let i = 1; i < cv.length; i++)
-        if (tt <= cv[i][0]) {
-          const [t0, k0] = cv[i - 1];
-          const [t1, k1] = cv[i];
-          return k0 + (k1 - k0) * ((tt - t0) / Math.max(0.001, t1 - t0));
-        }
-      return cv[cv.length - 1][1];
+
+    /* THE RAILS ON THE ROAD · take profit (green) and stop (red) as gates
+     * ahead of the car. Each stands as far ahead as the price still is from
+     * its level (src/lib/cup/rails.ts gateZ); a reached level is at the nose.
+     * Shown only while the ride holds the stock. */
+    // each gate spans half the road (take profit over the buy side, the stop
+    // over the sell side), so the nearer one never hides the other
+    const makeGate = (hex: number, css: string, side: 1 | -1) => {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.85 });
+      const postGeo = new THREE.BoxGeometry(0.35, 6.4, 0.35);
+      const cx = side * 4;
+      for (const x of [cx - 3.9, cx + 3.9]) {
+        const post = new THREE.Mesh(postGeo, mat);
+        post.position.set(x, 3.2, 0);
+        g.add(post);
+      }
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.4, 0.35), mat);
+      bar.position.set(cx, 6.4, 0);
+      g.add(bar);
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 0.7), new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.5 }));
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(cx, 0.06, 0);
+      g.add(line);
+      const cv = document.createElement("canvas");
+      cv.width = 512;
+      cv.height = 96;
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 1.5), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+      sign.position.set(cx, 7.55, 0);
+      g.add(sign);
+      let cur = "";
+      const setLabel = (txt: string) => {
+        if (txt === cur) return;
+        cur = txt;
+        const c = cv.getContext("2d");
+        if (!c) return;
+        c.clearRect(0, 0, 512, 96);
+        c.fillStyle = "rgba(10,11,13,0.88)";
+        c.fillRect(0, 0, 512, 96);
+        c.strokeStyle = css;
+        c.lineWidth = 6;
+        c.strokeRect(3, 3, 506, 90);
+        c.fillStyle = "#ffffff";
+        c.font = "bold 44px sans-serif";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText(txt, 256, 50);
+        tex.needsUpdate = true;
+      };
+      g.visible = false;
+      g.position.z = -160;
+      scene.add(g);
+      return { g, setLabel };
     };
+    const takeGate = makeGate(0x3ddc84, "#3ddc84", 1);
+    const stopGate = makeGate(0xff6b7a, "#ff6b7a", -1);
 
     /* ----------------------------- controls ---------------------------- */
     // throttle: +1 accelerate, -1 brake, 0 coast. Drives speed in the loop.
@@ -3530,32 +3579,48 @@ export default function ThreeRide({
 
       dist += (speed * 3 * dt) / 3600; // km at displayed speed
 
-      // 👻 ghost race · sample my pace, place the rival at the live delta
-      ghostRunT += dt;
-      ghostSampleCd -= dt;
-      if (ghostSampleCd <= 0 && !gameOver) {
-        ghostSampleCd = 2;
-        if (ghostSamples.length < 400) ghostSamples.push([ghostRunT, dist]);
-      }
-      if (ghostBest && !gameOver) {
-        const gd = ghostKmAt(ghostRunT) - dist; // km · positive = ghost ahead
+      // the market car · the stock's real price path, in metres against you ·
+      // it rides alongside you while the first-ride card is open, then races
+      if (!gameOver) {
+        mghost = advanceGhost(mghost, dt, rideRef.current?.mid || feed.mid);
+        if (tutRef.current) mghost = { ...mghost, km: dist };
+        ghostRef.current = { g: mghost, km: dist };
+        const gd = mghost.km - dist; // km · positive = the market car leads
         ghostDeltaM = Math.round(gd * 1000);
         ghostCar.position.z = Math.max(-150, Math.min(9, -gd * 900));
-        // dead-heat = the ghost sits INSIDE the player (a glowing shell over
-        // the car) · only materialize once it's meaningfully ahead or behind
+        // dead heat = the ghost sits inside the player · show it once it is clear of the car
         ghostCar.visible = Math.abs(ghostCar.position.z) > 6;
-        ghostCar.position.x = 0;
+        ghostCar.position.x += (LANES[mghost.lane] - ghostCar.position.x) * Math.min(1, dt * 2.5);
         ghostCar.position.y = Math.sin(t / 140) * 0.03;
-        if (!ghostPassed && gd <= 0 && ghostRunT > 5) {
+        if (!ghostPassed && gd < 0 && dist > 0.05) {
           ghostPassed = true;
-          score += 150;
-          bumpCombo(0.3);
-          sfx.draft();
-          doPop("👻 AHEAD OF YOUR BEST +$150", "#9dbbff");
+          pushBuzz(`You passed the ${rideTicker()} market car. Stay ahead of it.`, true);
         }
-      } else {
-        ghostDeltaM = null;
-        ghostCar.visible = false;
+      }
+      // the rails as gates · only while the ride holds the stock
+      {
+        const rf = rideRef.current;
+        const st = rf?.state;
+        const px = rf?.mid || feed.mid;
+        const lv = st && st.size > 0 && st.entryPx > 0 && px > 0 ? railLevels(st.entryPx, rf!.takePct, rf!.stopPct) : null;
+        const k = Math.min(1, dt * 3);
+        if (lv && rf) {
+          const zs = gateZ(pctToStop(px, lv.stop) ?? 0, rf.takePct, rf.stopPct);
+          if (!stopGate.g.visible) stopGate.g.position.z = zs;
+          stopGate.g.position.z += (zs - stopGate.g.position.z) * k;
+          stopGate.setLabel(stopLabel(lv.stop));
+          stopGate.g.visible = true;
+          if (lv.take != null) {
+            const zt = gateZ(pctToTake(px, lv.take) ?? 0, rf.takePct, rf.stopPct);
+            if (!takeGate.g.visible) takeGate.g.position.z = zt;
+            takeGate.g.position.z += (zt - takeGate.g.position.z) * k;
+            takeGate.setLabel(takeLabel(lv.take));
+            takeGate.g.visible = true;
+          } else takeGate.g.visible = false;
+        } else {
+          takeGate.g.visible = false;
+          stopGate.g.visible = false;
+        }
       }
       // mission: continuous hold in one POSITIONED lane (center doesn't count)
       if (lane !== 1 && lane === lastHoldLane) laneHoldT += dt;
@@ -3635,7 +3700,7 @@ export default function ThreeRide({
             sfx.fill();
             doPop(`● ${r.last}`, r.last.startsWith("sold") ? "#6ab8ff" : "#27f2a4");
             // your own exchange events belong in the feed, not just a pop, // the lower-left log now narrates YOUR trades alongside the world
-            pushBuzz(`Your swap: ${(r.asset ?? getRideAsset()).replace(/c$/, "")} ${r.last}`, true);
+            // the learning feed names the fill with its price and the rails
           }
           // wins celebrated individually · even while the total is red
           if (r.pnl - lastPnlSeen > 0.01) {
@@ -3692,85 +3757,19 @@ export default function ThreeRide({
         <div className="flex min-w-0 flex-col items-start gap-1.5">
         {/* ml clears the phone-only exit door pinned at left-3 */}
         <div className="ml-[52px] inline-block rounded-lg border border-hairline bg-ink/80 px-2.5 py-1.5 backdrop-blur-md shadow-[0_6px_24px_rgba(0,0,0,.5)] min-[640px]:ml-0 min-[640px]:rounded-xl min-[640px]:px-3.5 min-[640px]:py-2.5">
-          {armed && real.fills > 0 ? (
-            <>
-              <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px] uppercase tracking-[0.1em] text-chart">
-                <span className="h-1.5 w-1.5 rounded-full bg-chart shadow-[0_0_6px_var(--chart)]" />
-                swapped
-              </div>
-              <div className="font-telemetry text-xl min-[640px]:text-3xl font-extrabold text-chart">
-                ${Math.round(real.volume).toLocaleString()}
-              </div>
-              {(() => {
-                // ONE net, fees counted once · on Arcus, Lighter and Phoenix the
-                // pnl already holds the fees, so "fees · pnl" read as two costs
-                const net = realNet;
-                return (
-                  <div className="font-telemetry mt-0.5 text-[12px] text-flat" title={`about $${real.fees.toFixed(2)} of gas`}>
-                    net{" "}
-                    <span className={`font-bold ${net >= 0 ? "text-chart" : "text-blood"}`}>
-                      {net >= 0 ? "+" : "−"}${Math.abs(net).toFixed(2)}
-                    </span>{" "}
-                    · gas <span className="text-bone">${real.fees.toFixed(2)}</span> · {real.fills} swaps
-
-                  </div>
-                );
-              })()}
-              <div className="font-telemetry whitespace-nowrap text-[11px] text-flat">
-                ◈{hud.coins} · {hud.speed} km/h · {hud.km.toFixed(1)}km
-              </div>
-
-            </>
-          ) : (
-            <>
-              <div className="flex items-baseline gap-2 whitespace-nowrap" data-testid="stock-hud">
-                <span className="display text-[15px] font-black tracking-wide text-bone min-[640px]:text-[17px]">{rideTicker()}</span>
-                <span className="font-telemetry text-[15px] font-bold text-bone min-[640px]:text-[17px]">
-                  {quote ? `$${quote.mid.toFixed(2)}` : "reading"}
-                </span>
-                {quote && (
-                  <span className={`font-telemetry text-[12px] font-bold ${quote.m24 >= 0 ? "text-chart" : "text-blood"}`}>
-                    {quote.m24 >= 0 ? "+" : ""}
-                    {quote.m24.toFixed(2)}% 24h
-                  </span>
-                )}
-              </div>
-              {quote && (
-                <div className={`font-telemetry whitespace-nowrap text-[11.5px] ${quote.m5 >= 0 ? "text-chart" : "text-blood"}`}>
-                  {quote.m5 >= 0 ? "+" : ""}
-                  {quote.m5.toFixed(2)}% in 5 min<span className="hidden min-[640px]:inline"> · live pool on Base</span>
-                </div>
-              )}
-              <div className="font-telemetry mt-1 whitespace-nowrap text-[12px] text-flat">
-                <span className="text-bone">{hud.km.toFixed(1)} km</span> · practice ·{" "}
-                <span className="text-bone">
-                  {computePoints({
-                    mode: "3d",
-                    live: false,
-                    sim: { volume: hud.score, coins: hud.coins, dodges: 0, bestStreak: 0, crashes: hud.wrecks },
-                    real: { fills: 0, volume: 0, fees: 0, pnl: 0 },
-                  }).toLocaleString("en-US")}{" "}
-                  pts
-                </span>
-              </div>
-              {challenge && (
-                <div className="font-telemetry mt-1 inline-block whitespace-nowrap rounded border border-sky/70 bg-sky/10 px-1.5 py-0.5 text-[12px] font-bold text-sky" data-testid="challenge-hud">
-                  Target {challenge.pts.toLocaleString("en-US")} · you{" "}
-                  {computePoints({
-                    mode: "3d",
-                    live: false,
-                    sim: { volume: hud.score, coins: hud.coins, dodges: 0, bestStreak: 0, crashes: hud.wrecks },
-                    real: { fills: 0, volume: 0, fees: 0, pnl: 0 },
-                  }).toLocaleString("en-US")}
-                </div>
-              )}
-              {hud.ghost != null && (
-                <div className={`font-telemetry mt-0.5 whitespace-nowrap text-[12px] ${hud.ghost > 0 ? "text-lav" : "text-chart"}`}>
-                  ghost · {hud.ghost > 0 ? `best +${hud.ghost}m ahead` : `you lead by ${-hud.ghost}m`}
-                </div>
-              )}
-            </>
-          )}
+          <RideHud
+            ticker={rideTicker()}
+            quote={quote}
+            state={ride?.state ?? null}
+            takePct={ride?.takePct ?? 0}
+            stopPct={ride?.stopPct ?? 0}
+            mid={ride?.mid ?? 0}
+            real={real}
+            sim={{ score: hud.score, coins: hud.coins, wrecks: hud.wrecks, km: hud.km }}
+            ghostM={hud.ghost}
+            challenge={challenge}
+            qa={!!ride?.qa}
+          />
         </div>
         <div className="ml-[52px] flex gap-1.5 tracking-widest min-[640px]:ml-0">
           {[0, 1, 2].map((i) => (
@@ -3785,7 +3784,7 @@ export default function ThreeRide({
             <div
               key={`${m}-${i}`}
               className="border-l-2 border-[#0052FF] bg-ink/80 px-2 py-1 text-[11px] leading-snug text-bone backdrop-blur-sm"
-              style={{ opacity: 1 - i * 0.3 }}
+              role="status"
             >
               {m}
             </div>
@@ -3793,29 +3792,25 @@ export default function ThreeRide({
         </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5 sm:mt-9">
-          {armed ? (
-            <DisarmPill />
-          ) : (
-            <button
-              onClick={() => window.dispatchEvent(new Event("rtn-arm-request"))}
-              className="pointer-events-auto rounded-sm border-2 border-[#0052FF] bg-ink/85 px-2.5 py-1 text-[11.5px] font-extrabold uppercase tracking-[0.12em] text-white backdrop-blur-sm hover:bg-[#0052FF]"
-              title="practice now · set up a live ride with your own wallet"
-              data-testid="go-live-chip"
-            >
-              <span className="hidden min-[640px]:inline">practice · tap to </span>go live
-            </button>
-          )}
+          {armed && !ride?.qa ? (
+            <DisarmPill onStop={exitAndRecord} />
+          ) : ride?.qa ? (
+            <span className="hidden rounded-sm border-2 border-dashed border-steel bg-ink/85 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.1em] text-flat min-[640px]:inline">QA ride</span>
+          ) : null}
           <span
-            className={`hidden rounded-sm bg-ink/85 px-2 py-0.5 text-[12px] font-bold backdrop-blur-sm min-[640px]:inline-block ${
-              hud.flow >= 0 ? "text-chart" : "text-blood"
-            }`}
+            className={`hidden rounded-sm bg-ink/85 px-2 py-0.5 text-[12px] font-bold backdrop-blur-sm min-[640px]:inline-block ${(() => {
+              const pl = getRidePool();
+              if (pl && pl.buys5m === pl.sells5m) return "text-flat";
+              return hud.flow >= 0 ? "text-chart" : "text-blood";
+            })()}`}
             title="the weather follows the live Base pool of the stock you picked"
           >
             {(() => {
               const pl = getRidePool();
               const t = rideTicker();
               if (!pl) return hud.flow >= 0 ? `▲ ${t} buyers lead` : `▼ ${t} sellers lead`;
-              return hud.flow >= 0 ? `▲ ${t} ${pl.buys5m} buys vs ${pl.sells5m} sells, 5 min` : `▼ ${t} ${pl.sells5m} sells vs ${pl.buys5m} buys, 5 min`;
+              if (pl.buys5m === pl.sells5m) return pl.buys5m === 0 ? `${t} pool quiet, 5 min` : `${t} ${pl.buys5m} buys, ${pl.sells5m} sells, 5 min`;
+              return pl.buys5m > pl.sells5m ? `▲ ${t} ${pl.buys5m} buys vs ${pl.sells5m} sells, 5 min` : `▼ ${t} ${pl.sells5m} sells vs ${pl.buys5m} buys, 5 min`;
             })()}
             {armed && realRef?.current?.asset && realRef.current.asset !== getRideAsset() && (
               <> · swaps {realRef.current.asset}</>
@@ -3827,11 +3822,6 @@ export default function ThreeRide({
               style={{ textShadow: "0 0 10px rgba(255,176,32,.5)" }}
             >
               {hud.lever.toFixed(1)}× leverage
-            </span>
-          )}
-          {false && streak >= 2 && (
-            <span className="rounded-sm bg-ink/70 px-2 py-0.5 text-[11px] font-bold text-amber tabular-nums">
-              {streak}-day streak
             </span>
           )}
           {hud.combo >= 1.5 && (
@@ -4024,7 +4014,7 @@ export default function ThreeRide({
         <button
           onClick={() => setHubOpen(true)}
           className="gp-btn display border-2 border-steel bg-ink/80 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-bone"
-          title="your stats, leaderboard & referrals"
+          title="your Cup week"
         >
           <GameIcon name="trophy" />
         </button>
@@ -4156,197 +4146,33 @@ export default function ThreeRide({
           </div>
         </div>
       )}
-      {/* RUN OVER · the score arc that makes a run worth bragging about */}
-      {over && (
-        <div className="absolute inset-0 z-30 flex items-start justify-center overflow-y-auto bg-ink/85 p-4 py-[max(20px,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center">
-          <div className="my-auto max-h-none w-full max-w-[400px] rounded-2xl border border-hairline bg-ink-soft p-6 text-center shadow-2xl shadow-black/50">
-            <div className="flex items-center justify-center gap-2 text-[12px] uppercase tracking-[0.2em] text-blood">
-              <span className="flag h-[10px] w-4" aria-hidden /> run over <span className="flag h-[10px] w-4" aria-hidden />
-            </div>
-            <div className="mt-2 text-[11px] uppercase tracking-[0.16em] text-flat">
-              {over.live ? "swapped this run" : overArmed ? "live · no swap landed this run" : `${rideTicker()} practice ride · points`}
-            </div>
-            <div className="display text-4xl font-extrabold tabular-nums text-chart">
-              {over.live
-                ? `$${Math.round(over.real.volume).toLocaleString()}`
-                : `${over.points.toLocaleString()} pts`}
-            </div>
-            <div className="mt-1 text-[13px] font-bold text-amber tabular-nums">
-              {over.live
-                ? `+${over.points.toLocaleString()} pts`
-                : `game score $${over.sim.volume.toLocaleString()} · play money`}
-            </div>
-            {overMeta && (
-              <div className="mt-1.5 text-[12.5px] tabular-nums text-flat">
-                {overMeta.km < overMeta.best ? (
-                  <>
-                    <b className="text-lav">{Math.max(1, Math.round((overMeta.best - overMeta.km) * 1000))}m</b>{" "}
-                    short of your ghost, one more run?
-                  </>
-                ) : (
-                  <>that WAS your best · the ghost just got faster</>
-                )}
-                
-              </div>
-            )}
-            {over.live && (
-              (() => {
-                // where the run's real money went · price, then fees, to the
-                // net · the net is counted once (rideNet), whatever the road
-                const net = rideNet(over.venue, over.real);
-                return (
-                  <div className="mt-2 rounded-md border border-sky/40 bg-sky/5 p-2.5 text-left">
-                    <Waterfall
-                      steps={[
-                        { label: "price", value: net + over.real.fees, sub: `${over.real.fills} swaps` },
-                        { label: "gas", value: -over.real.fees },
-                      ]}
-                      netLabel="net"
-                    />
-
-                  </div>
-                );
-              })()
-            )}
-            {!over.live && overArmed && (
-              <div className="mt-2 rounded-md border border-sky/40 bg-sky/5 p-2.5 text-left text-[12px] leading-snug text-bone">
-                <b className="text-sky">You were live the whole run.</b> No swap landed, so nothing was
-                bought or sold.
-              </div>
-            )}
-            {!over.live && !overArmed && (
-              // THE conversion moment: they just played, they just scored, and
-              // none of it counted. Now · and only now · sell going live.
-              <div className="mt-2 rounded-md border border-chart/40 bg-chart/5 p-2.5 text-left text-[12px] leading-snug text-bone">
-                <b className="text-chart">That was practice.</b> No money moved.
-              </div>
-            )}
-            {!over.live && !overArmed && <ChallengeCard points={over.points} stock={getRideAsset()} challenge={challenge} />}
-            {pct != null && (
-              <div className="mt-2 text-[12px] font-bold text-sky">
-                better than {pct}% of rides today
-              </div>
-            )}
-            {top3.length > 0 && (
-              <div className="mt-2 rounded-md border border-hairline bg-ink/50 p-2 text-left">
-                <div className="text-[10.5px] uppercase tracking-[0.16em] text-flat">
-                  today&apos;s top riders
-                </div>
-                {top3.map((r, i) => (
-                  <div
-                    key={r.rider}
-                    className="flex justify-between text-[12px] tabular-nums text-bone"
-                  >
-                    <span>
-                      <span className="mr-1 font-black text-papaya">P{i + 1}</span> {riderAlias(r.rider).name}
-                    </span>
-                    <span className="text-flat">
-                      {r.points.toLocaleString()} pts · ${Math.round(r.realVolume).toLocaleString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {/* 🧭 the same co-driver voice on every game's run-over card */}
-            <div className="mt-3 rounded-md border border-lav/40 bg-lav/5 p-2.5 text-left">
-              <div className="display text-[10px] font-black uppercase tracking-wider text-lav">co-driver</div>
-              <p className="mt-1 text-[12px] leading-snug text-flat">{aiTip ?? coachTip(over)}</p>
-            </div>
-            <div className="mt-2 flex flex-wrap justify-center gap-1.5 text-[10.5px]">
-              {top3[0] && (
-                <span className="rounded-full border border-sky/40 bg-sky/10 px-2 py-0.5 text-sky">
-                  {riderAlias(top3[0].rider).name} put up {top3[0].points.toLocaleString()} pts today · don&apos;t
-                  get left behind
-                </span>
-              )}
-              <a href="/about" className="rounded-full border border-hairline px-2 py-0.5 text-flat underline">
-                how it works
-              </a>
-            </div>
-            {/* ═══ THE DOOR · a practice lap that never offers the real thing
-                is a demo. This is the one moment the driver has just proven the
-                game to themselves, so it is the moment to show what it pays. ═══ */}
-            {!over.live && onGoLive && (
-              <div className="gp-lit mt-4 border-2 border-papaya bg-ink p-4 text-left">
-                <div className="display text-[12px] font-black uppercase tracking-[0.12em] text-papaya">
-                  ride it live next
-                </div>
-                <p className="mt-1.5 text-[12.5px] leading-snug text-bone">
-                  Live, the right lane buys a small capped amount of {getRideAsset()} and centre or left sells it, each
-                  confirmed in your wallet. It can lose money.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    onClick={onGoLive}
-                    className="gp-btn gp-btn-primary display bg-papaya px-5 py-2.5 text-[11.5px] font-black uppercase tracking-wide text-white"
-                  >
-                    Set up a live ride →
-                  </button>
-                  <a
-                    href="/about"
-                    className="gp-btn display border-2 border-steel px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-wide text-flat hover:border-papaya hover:text-papaya"
-                  >
-                    Is it safe?
-                  </a>
-                </div>
-              </div>
-            )}
-            <div className="mt-4 flex gap-2">
-              <button
-                onClick={() => resetRef.current?.()}
-                className="gp-btn display flex-1 bg-chart py-3 text-[12px] font-black uppercase tracking-[0.08em] text-ink"
-              >
-                DRIVE AGAIN →
-              </button>
-              <button
-                onClick={() =>
-                  void shareCard({
-                    headline: `$${over.sim.volume.toLocaleString()}`,
-                    headlineLabel: "game score",
-                    lines: [
-                      ["points", `${over.points.toLocaleString()}`],
-                      ["coins", String(over.sim.coins)],
-                      ...(over.live
-                        ? ([
-                            ["swaps", String(over.real.fills)],
-                            ["swapped", `$${Math.round(over.real.volume).toLocaleString()}`],
-                            ["gas (est.)", `$${over.real.fees.toFixed(2)}`],
-                          ] as [string, string][])
-                        : []),
-                    ],
-                    mode: `TURBO 3D · ${getRideAsset()} on Base`,
-                    live: over.live,
-                  })
-                }
-                className="rounded-lg border border-hairline px-4 text-[13px] font-bold text-bone"
-                aria-label="Share your run"
-                title="Share your run"
-              >
-                <Icon name="share" size={16} />
-              </button>
-              <button
-                onClick={() =>
-                  postToX(
-                    `$${over.sim.volume.toLocaleString()}`,
-                    over.points,
-                    over.real.volume,
-                    inviteLink())
-                }
-                className="rounded-lg border border-hairline px-4 text-[13px] font-bold text-bone"
-                title="post your run on X · your invite link included"
-              >
-                𝕏
-              </button>
-              <button
-                onClick={onExit}
-                aria-label="Exit the ride"
-                className="rounded-lg border border-hairline px-4 text-[13px] font-bold text-bone"
-              >
-                ✕
-              </button>
-            </div>
+      {/* ENDING · the closing sell is out to the wallet; the result follows the engine */}
+      {ending && !over && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/85 p-5 backdrop-blur-sm" data-testid="ride-ending">
+          <div className="w-full max-w-[360px] border-2 border-steel bg-ink-soft p-5 text-center">
+            <div className="display text-[18px] font-black uppercase text-bone">Closing your ride</div>
+            <p className="mt-2 text-[12.5px] leading-snug text-flat">
+              {ride?.state?.size ? `Selling your ${rideTicker()}. Confirm the sell in your wallet.` : "Wrapping up your last swap."} Your result shows when it lands.
+            </p>
+            <button onClick={finalize} className="mt-4 w-full border-2 border-steel py-2 text-[11.5px] font-bold uppercase text-flat hover:text-bone">
+              Show my result now
+            </button>
           </div>
         </div>
+      )}
+      {/* THE RESULT */}
+      {over && (
+        <RideResult
+          rec={over}
+          stock={over.asset ?? getRideAsset()}
+          state={ride?.state ?? null}
+          ghost={verdict}
+          challenge={challenge}
+          dareBonus={dareBonus}
+          qa={!!ride?.qa}
+          onRideAgain={() => (ride ? ride.onRideAgain() : onExit())}
+          onDone={onExit}
+        />
       )}
       {/* first-drive tutorial · the ONE idea: your lane is your position */}
       {tut && (
@@ -4354,21 +4180,14 @@ export default function ThreeRide({
           <div className="w-full max-w-[400px] rounded-xl border border-hairline bg-ink-soft p-5 text-center">
             {challenge && (
               <div className="mb-2 rounded-md border border-sky bg-sky/10 px-3 py-1.5 text-[12.5px] font-bold text-sky" data-testid="tut-challenge">
-                Beat {challenge.name}&apos;s {challenge.pts.toLocaleString("en-US")} on {ticker(challenge.stock)}.
+                Beat {challenge.name}&apos;s {challenge.pts.toLocaleString("en-US")} Cup points on {ticker(challenge.stock)}.
               </div>
             )}
             <div className="text-lg font-extrabold text-bone">Your lane is your trade.</div>
-            {armed ? (
-              <div className="mt-1 text-[10.5px] leading-snug text-flat">
-                Spot only: there is no short. Live, each swap waits for your wallet, and pause, exit or stop will ask you
-                to sell what the ride bought.
-              </div>
-            ) : (
-              <div className="mt-1 text-[11.5px] leading-snug text-flat">
-                Practice: no wallet, no money. Right lane = you hold the stock, left = you sold, centre = cash. Live, each
-                lane change asks your wallet.
-              </div>
-            )}
+            <div className="mt-1 text-[11.5px] leading-snug text-flat">
+              Right lane holds the stock. Centre and left hold cash: spot only, no short. Each swap waits for your wallet, and pause or
+              exit asks you to sell what the ride bought.
+            </div>
             <div className="mx-auto mt-3 flex justify-center gap-2">
               <span className="w-24 rounded-md border border-sky bg-sky/20 py-2 text-[12px] font-bold text-sky">
                 ◀ SELL
@@ -4385,14 +4204,20 @@ export default function ThreeRide({
             </div>
             <ul className="mx-auto mt-4 max-w-[320px] space-y-1.5 text-left text-[12px] leading-snug text-flat">
               <li>
+                <b className="text-bone">Two gates</b> appear once you buy: green is your take profit, red is your stop. They move with the real price.
+              </li>
+              <li>
+                <b className="text-bone">The blue ghost</b> is the market car. It follows the stock&apos;s real price. Stay ahead of it.
+              </li>
+              <li>
                 <b className="text-blood">Red trucks</b> = sellers pushing. Steer out of their lane.
               </li>
               <li>
                 <b className="text-chart">Green cars & coins</b> gather where the market is
-                pushing. Drive with them for game score.
+                pushing. Drive with them for ride score.
               </li>
               <li>
-                Crash? You spin out to <b className="text-bone">FLAT</b>. Live, your wallet is asked to sell.
+                Crash? You spin out to <b className="text-bone">FLAT</b> and your wallet is asked to sell.
               </li>
             </ul>
             <button
@@ -4400,7 +4225,7 @@ export default function ThreeRide({
                 localStorage.setItem("rtn-3d-tut", "1");
                 setTut(false);
               }}
-              className="mt-4 w-full rounded-lg bg-chart py-3 text-[13px] font-extrabold tracking-[0.08em] text-ink"
+              className="mt-4 w-full rounded-lg bg-[#0052FF] py-3 text-[13px] font-extrabold tracking-[0.08em] text-white"
             >
               GOT IT · DRIVE →
             </button>
