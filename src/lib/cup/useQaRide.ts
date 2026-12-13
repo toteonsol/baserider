@@ -11,6 +11,8 @@
  *
  * `?qa=1&qafail=price` (or budget, eth, quote) makes every paper buy fail
  * with that reason, to check how a refused trade reads on the road.
+ * `?qa=1&qadrift=up` (or down) walks the paper price 0.5% every 3 seconds
+ * once the ride holds stock, to check the road's mood, take profit and stop.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RideEngine, PaperExecutor, type Band, type ExecResult, type Executor, type Rails, type RideState } from "@/lib/ride/engine";
@@ -52,8 +54,27 @@ export function useQaRide(feed: MarketView, rails: Rails, budgetUsd: number) {
   const flattenRef = useRef<(() => void) | null>(null);
   const crashRef = useRef<(() => void) | null>(null);
   const realRef = useRef<RealSnapshot | null>(null);
-  const feedRef = useRef(feed);
-  feedRef.current = feed;
+  // the QA price: the live mid, walked by ?qadrift while the ride holds stock
+  const drift = useRef({ dir: 0, k: 0, at: 0 });
+  useEffect(() => {
+    const d = new URLSearchParams(location.search).get("qadrift");
+    drift.current.dir = d === "up" ? 1 : d === "down" ? -1 : 0;
+  }, []);
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!armed || !drift.current.dir) return;
+    const id = setInterval(() => {
+      const e = engine.current;
+      if (e && e.state.size > 0) {
+        drift.current.k += 1;
+        bump((x) => x + 1);
+      }
+    }, 3000);
+    return () => clearInterval(id);
+  }, [armed]);
+  const mid = feed.mid ? feed.mid * (1 + drift.current.dir * drift.current.k * 0.005) : 0;
+  const feedRef = useRef({ ...feed, mid });
+  feedRef.current = { ...feed, mid };
 
   const start = useCallback(() => {
     const e = new RideEngine(qaExecutor(budgetUsd), rails);
@@ -99,9 +120,9 @@ export function useQaRide(feed: MarketView, rails: Rails, budgetUsd: number) {
 
   useEffect(() => {
     const e = engine.current;
-    if (!e || e.state.status !== "riding" || !feed.mid) return;
-    void e.tick(feed.mid, "player");
-  }, [feed.series, feed.mid]);
+    if (!e || e.state.status !== "riding" || !mid) return;
+    void e.tick(mid, "player");
+  }, [feed.series, mid]);
 
   // a throttled move goes as soon as its turn comes
   useEffect(() => {
@@ -113,5 +134,5 @@ export function useQaRide(feed: MarketView, rails: Rails, budgetUsd: number) {
     return () => clearInterval(id);
   }, [armed]);
 
-  return { armed, start, disarm, state, refs: { setTargetRef, flattenRef, crashRef, realRef } };
+  return { armed, start, disarm, state, mid, refs: { setTargetRef, flattenRef, crashRef, realRef } };
 }

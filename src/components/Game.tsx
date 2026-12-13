@@ -128,7 +128,7 @@ export function Game() {
             takePct: bridge.rails.takePct,
             stopPct: bridge.rails.stopPct,
             clipUsd: bridge.rails.clipUsd,
-            mid: bridge.feed.mid,
+            mid: qaRide ? qa.mid : bridge.feed.mid,
             flow: bridge.feed.flow,
             qa: qaRide,
             account: qaRide ? { budget: bridge.budgetUsd, left: qa.state?.cashLeft ?? bridge.budgetUsd } : bridge.account,
