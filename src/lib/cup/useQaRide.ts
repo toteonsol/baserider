@@ -2,14 +2,18 @@
 /**
  * QA RIDE · localhost only, for walking the ride screens without a wallet.
  *
- * Every ride in the product is live. To check the in-ride HUD, the rail gates
- * and the result screen on a development machine (where there is no wallet
- * and the region check fails closed), `?qa=1` on localhost runs the same ride
- * engine with its paper executor: fills at the live pool price, no wallet, no
- * transaction, nothing sent anywhere. It is never offered on any other host.
+ * Every ride in the product is live. To check the Ready screen, the in-ride
+ * HUD, the rail gates and the result on a development machine (where there is
+ * no wallet and the region check fails closed), `?qa=1` on localhost runs the
+ * same ride engine with its paper executor: fills at the live pool price, the
+ * same budget books as a live ride, no wallet, no transaction, nothing sent
+ * anywhere. It is never offered on any other host.
+ *
+ * `?qa=1&qafail=price` (or budget, eth, quote) makes every paper buy fail
+ * with that reason, to check how a refused trade reads on the road.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RideEngine, PaperExecutor, type Band, type Rails, type RideState } from "@/lib/ride/engine";
+import { RideEngine, PaperExecutor, type Band, type ExecResult, type Executor, type Rails, type RideState } from "@/lib/ride/engine";
 import type { MarketView } from "@/lib/base/market";
 import type { RealSnapshot } from "@/lib/ride/useLiveBridge";
 
@@ -19,18 +23,40 @@ export function qaAllowed(): boolean {
   return local && new URLSearchParams(location.search).get("qa") === "1";
 }
 
-export function useQaRide(feed: MarketView, rails: Rails) {
+const QA_FAIL: Record<string, string> = {
+  price: "Buy did not go through: Quote refused: 3.4% worse than the pool price. Nothing was sent.",
+  budget: "Buy did not go through: Ride budget used up: $0.40 left, under the $1 floor.",
+  eth: "Buy did not go through: Not enough ETH for network fees in your ride account. Nothing was sent.",
+  quote: "Buy did not go through: No route right now: 404",
+};
+
+/** The paper executor, slowed to a believable swap time so "Buying..." shows. */
+function qaExecutor(budgetUsd: number): Executor {
+  const paper = new PaperExecutor(30, budgetUsd);
+  const fail = typeof location !== "undefined" ? QA_FAIL[new URLSearchParams(location.search).get("qafail") ?? ""] : undefined;
+  const wait = <T,>(v: T) => new Promise<T>((r) => setTimeout(() => r(v), 1400));
+  const tx = () => `0x${Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("")}`;
+  return {
+    kind: "paper",
+    cash: () => paper.cash(),
+    open: async (s, u, m): Promise<ExecResult> => (fail ? wait({ ok: false, error: fail }) : wait({ ...(await paper.open(s, u, m)), txid: tx() })),
+    close: async (m): Promise<ExecResult> => wait({ ...(await paper.close(m)), txid: tx() }),
+  };
+}
+
+export function useQaRide(feed: MarketView, rails: Rails, budgetUsd: number) {
   const [state, setState] = useState<RideState | null>(null);
   const [armed, setArmed] = useState(false);
   const engine = useRef<RideEngine | null>(null);
   const setTargetRef = useRef<((side: number) => void) | null>(null);
   const flattenRef = useRef<(() => void) | null>(null);
+  const crashRef = useRef<(() => void) | null>(null);
   const realRef = useRef<RealSnapshot | null>(null);
   const feedRef = useRef(feed);
   feedRef.current = feed;
 
-  const arm = useCallback(() => {
-    const e = new RideEngine(new PaperExecutor(30), rails);
+  const start = useCallback(() => {
+    const e = new RideEngine(qaExecutor(budgetUsd), rails);
     e.subscribe((s) => {
       setState(s);
       const f = s.fills.at(-1);
@@ -47,6 +73,7 @@ export function useQaRide(feed: MarketView, rails: Rails) {
       if (s.status === "ended") {
         setTargetRef.current = null;
         flattenRef.current = null;
+        crashRef.current = null;
         engine.current = null;
         setArmed(false);
       }
@@ -54,10 +81,11 @@ export function useQaRide(feed: MarketView, rails: Rails) {
     realRef.current = null;
     e.start();
     engine.current = e;
-    setTargetRef.current = (side) => e.setTarget((side > 0 ? 1 : side < 0 ? -1 : 0) as Band);
+    setTargetRef.current = (side) => e.setTarget((side > 0 ? 1 : 0) as Band);
     flattenRef.current = () => void e.end(feedRef.current.mid, "rider");
+    crashRef.current = () => e.crash();
     setArmed(true);
-  }, [rails]);
+  }, [rails, budgetUsd]);
 
   const disarm = useCallback(() => {
     const e = engine.current;
@@ -65,6 +93,7 @@ export function useQaRide(feed: MarketView, rails: Rails) {
     engine.current = null;
     setTargetRef.current = null;
     flattenRef.current = null;
+    crashRef.current = null;
     setArmed(false);
   }, []);
 
@@ -74,5 +103,15 @@ export function useQaRide(feed: MarketView, rails: Rails) {
     void e.tick(feed.mid, "player");
   }, [feed.series, feed.mid]);
 
-  return { armed, arm, disarm, state, refs: { setTargetRef, flattenRef, realRef } };
+  // a throttled move goes as soon as its turn comes
+  useEffect(() => {
+    if (!armed) return;
+    const id = setInterval(() => {
+      const e = engine.current;
+      if (e && e.state.status === "riding" && feedRef.current.mid) void e.tick(feedRef.current.mid, "player");
+    }, 1000);
+    return () => clearInterval(id);
+  }, [armed]);
+
+  return { armed, start, disarm, state, refs: { setTargetRef, flattenRef, crashRef, realRef } };
 }

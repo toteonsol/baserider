@@ -12,13 +12,13 @@
  * the live pool → exact approval only → simulate → send → read what actually
  * moved from the receipt.
  */
-import { encodeFunctionData, erc20Abi, formatUnits, parseEventLogs, type Address, type Hex, type TransactionReceipt } from "viem";
-import { LIFI_DIAMOND, MAX_PRICE_GAP, MIN_CLIP_USD, STOCKS, STOCK_DECIMALS, USDC, USDC_DECIMALS, type Stock } from "./config";
+import { encodeFunctionData, erc20Abi, formatUnits, parseEther, parseEventLogs, type Address, type Hex, type TransactionReceipt } from "viem";
+import { LIFI_DIAMOND, MAX_PRICE_GAP, MIN_CLIP_USD, PAYMASTER_URL, STOCKS, STOCK_DECIMALS, USDC, USDC_DECIMALS, type Stock } from "./config";
 import { checkQuote, type Quote, type QuoteReq } from "./quote";
 import { fetchPools } from "./market";
 import { balanceOf, publicClient, walletFor } from "@/lib/wallet/base";
 import { sendRideCalls, type Call } from "@/lib/wallet/baseAccount";
-import { netMoved, nextBuyUnits, pullFor } from "@/lib/ride/budget";
+import { MIN_TRADE_GAS_ETH, netMoved, nextBuyUnits, pullFor } from "@/lib/ride/budget";
 import { permissionLeft, pullCalls, type RideGrant } from "@/lib/ride/rideAccount";
 
 export async function getQuote(q: QuoteReq): Promise<Quote> {
@@ -126,6 +126,9 @@ export async function swapFromRideAccount(side: "buy" | "sell", stock: Stock, am
   const sub = g.sub;
   const calls: Call[] = [];
   let pulled = BigInt(0);
+  // without a paymaster the ride account pays a fraction of a cent of ETH per trade
+  if (!PAYMASTER_URL && (await publicClient.getBalance({ address: sub })) < parseEther(String(MIN_TRADE_GAS_ETH)))
+    throw new Error("Not enough ETH for network fees in your ride account. Nothing was sent.");
   if (side === "buy") {
     const have = await balanceOf(USDC, sub);
     if (pullFor(amount, have) > BigInt(0)) {

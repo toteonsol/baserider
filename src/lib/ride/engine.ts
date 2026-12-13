@@ -1,33 +1,45 @@
 /**
- * Ride engine: turns the lane the rider holds into a spot position.
+ * Ride engine: turns the side of the road the rider holds into a spot
+ * position. Two meanings only:
  *
- *   RIGHT (+1) = BUY   hold a capped amount of the stock
- *   CENTRE (0) = FLAT  hold no stock from this ride
- *   LEFT  (-1) = SELL  same position as flat; spot has no short
+ *   HOLD (+1)  the right side: the ride holds one buy of the stock
+ *   CASH  (0)  the left side: the ride holds no stock (spot has no short)
  *
  * The player (or Passenger) only sets a TARGET. The engine moves toward it one
- * swap at a time behind the rails: size cap, a minimum gap between swaps, a
- * stop, a take-profit, a max loss and a timer. Live, the ride account sends
- * each swap with no popup inside the ride's budget. A buy that fails leaves
- * the car flat; a sell that fails is not retried by the rails until the rider
- * acts again, and the ride's end sends whatever is left home to the rider.
+ * swap at a time: moving into HOLD buys one buy-size, staying keeps holding,
+ * moving to CASH sells everything this ride holds. One buy per entry, so the
+ * entry price, the take-profit and the stop always belong to one clear trade.
  *
- * Executors are swappable: PaperExecutor fills at the live price for practice,
- * BaseExecutor swaps on Base.
+ * Real sells happen for six reasons only: the rider's choice of side
+ * ("player" / "passenger"), take profit ("take"), the stop ("stop"), max loss
+ * ("loss-limit"), the timer and Exit ("end"). Nothing else trades. A crash in
+ * the game is counted (crash()) and costs Cup points, never a trade.
+ *
+ * Live, the ride account sends each swap with no popup inside the ride's
+ * budget. A buy that fails leaves the ride in cash and says why; a sell that
+ * fails keeps holding, says why, and is not retried by the rails until the
+ * rider acts again. The ride's end sends whatever is left home to the rider.
+ *
+ * Executors are swappable: PaperExecutor fills at the live price for the
+ * localhost QA ride, BaseExecutor swaps on Base.
  */
+import { whyNot, type WhyCode } from "./why";
 
 export type Band = -1 | 0 | 1;
+
+export type FillReason = "player" | "passenger" | "stop" | "take" | "end" | "loss-limit";
 
 export interface Fill {
   at: number;
   action: "open-long" | "open-short" | "close";
   px: number;
   size: number;
+  /** USDC spent (buy) or received (sell), in dollars */
   notional: number;
   fee: number;
   /** realised P&L of a close, before fees */
   pnl?: number;
-  reason?: "player" | "passenger" | "stop" | "take" | "end" | "loss-limit";
+  reason?: FillReason;
   txid?: string;
   block?: number;
 }
@@ -37,6 +49,8 @@ export interface ExecResult {
   px?: number;
   size?: number;
   fee?: number;
+  /** USDC actually spent or received, when the venue reports it */
+  usd?: number;
   /** venue-reported net P&L of a close (price P&L − fees). When present it
    *  replaces the engine's own price arithmetic for that close. */
   netPnl?: number;
@@ -49,6 +63,9 @@ export interface Executor {
   readonly kind: "paper" | "base";
   open(side: 1 | -1, usd: number, mid: number): Promise<ExecResult>;
   close(mid: number): Promise<ExecResult>;
+  /** dollars the ride can still spend on buys (budget left plus cash a sell
+   *  brought back), or null when unknown */
+  cash?(): number | null;
 }
 
 export interface Rails {
@@ -73,25 +90,50 @@ export const DEFAULT_RAILS: Rails = {
 /** Hard ceilings the UI cannot exceed, whatever the sliders say. */
 export const RAIL_LIMITS = { clipUsdMax: 50, lossLimitMax: 25, durationMax: 900 };
 
+/** A trade the ride wanted and did not get, in plain words. */
+export interface Block {
+  code: WhyCode;
+  title: string;
+  line: string;
+  side: "buy" | "sell";
+  at: number;
+}
+
 export interface RideState {
   status: "idle" | "riding" | "ended";
+  /** what the rider asked for: 1 HOLD, 0 CASH */
   target: Band;
+  /** what the ride really holds: 1 HOLD, 0 CASH */
   band: Band;
   busy: boolean;
+  /** the swap in flight */
+  pending: "buy" | "sell" | null;
   entryPx: number;
+  /** when the open position was bought (ms) */
+  entryAt: number;
+  /** USDC the open position cost */
+  cost: number;
   size: number; // signed base size
   realized: number;
   fees: number;
   volume: number;
   fills: Fill[];
+  /** stops hit */
   wipeouts: number;
   takes: number;
+  /** red cars hit: they cost Cup points and combo, never a trade */
+  crashes: number;
   peak: number;
   maxDrawdown: number;
   startedAt: number;
   endedAt: number;
   endReason: string;
+  /** the earliest time the next swap may go (swaps are spaced by the throttle) */
+  nextOrderAt: number;
+  /** dollars the ride can still spend on buys, when the executor knows */
+  cashLeft: number | null;
   lastError: string;
+  lastBlock: Block | null;
 }
 
 export const freshState = (): RideState => ({
@@ -99,7 +141,10 @@ export const freshState = (): RideState => ({
   target: 0,
   band: 0,
   busy: false,
+  pending: null,
   entryPx: 0,
+  entryAt: 0,
+  cost: 0,
   size: 0,
   realized: 0,
   fees: 0,
@@ -107,12 +152,16 @@ export const freshState = (): RideState => ({
   fills: [],
   wipeouts: 0,
   takes: 0,
+  crashes: 0,
   peak: 0,
   maxDrawdown: 0,
   startedAt: 0,
   endedAt: 0,
   endReason: "",
+  nextOrderAt: 0,
+  cashLeft: null,
   lastError: "",
+  lastBlock: null,
 });
 
 export const unrealized = (s: RideState, mid: number) => (s.size && mid ? s.size * (mid - s.entryPx) : 0);
@@ -154,7 +203,7 @@ export class RideEngine {
   }
 
   start() {
-    this.state = { ...freshState(), status: "riding", startedAt: Date.now() };
+    this.state = { ...freshState(), status: "riding", startedAt: Date.now(), cashLeft: this.exec.cash?.() ?? null };
     this.lastOrderAt = 0;
     this.ending = null;
     this.sellDeclined = false;
@@ -162,11 +211,24 @@ export class RideEngine {
     this.emit();
   }
 
+  /** The rider chose a side: anything above zero is HOLD, the rest is CASH. */
   setTarget(b: Band) {
     if (this.state.status !== "riding" || this.ending) return;
-    // spot: left means sell, which is the same as holding nothing
+    const t: Band = b > 0 ? 1 : 0;
     this.sellDeclined = false;
-    this.state.target = b > 0 ? 1 : 0;
+    if (t !== this.state.target) {
+      // a new choice: the last refusal is old news
+      this.state.lastBlock = null;
+      this.state.lastError = "";
+    }
+    this.state.target = t;
+    this.emit();
+  }
+
+  /** A crash in the game. Counted for Cup points; it never trades. */
+  crash() {
+    if (this.state.status !== "riding") return;
+    this.state.crashes += 1;
     this.emit();
   }
 
@@ -184,7 +246,7 @@ export class RideEngine {
 
     if (s.busy) return;
 
-    // the stop: a position that moved stopPct against entry is a wipeout
+    // the stop and take profit, measured from the entry price
     if (s.size && s.entryPx && !this.sellDeclined) {
       const move = ((mid - s.entryPx) / s.entryPx) * 100 * Math.sign(s.size);
       if (move <= -this.rails.stopPct) {
@@ -205,88 +267,92 @@ export class RideEngine {
     if (Date.now() - this.lastOrderAt < this.rails.throttleMs) return;
 
     if (s.band !== 0) await this.closeNow(mid, who);
-    else await this.openNow(s.target as 1 | -1, mid, who);
+    else await this.openNow(1, mid, who);
   }
 
-  private async openNow(side: 1 | -1, mid: number, reason: Fill["reason"]) {
+  private block(side: "buy" | "sell", error: string) {
+    const w = whyNot(error);
+    this.state.lastError = error;
+    this.state.lastBlock = { ...w, side, at: Date.now() };
+  }
+
+  private async openNow(side: 1 | -1, mid: number, reason: FillReason) {
     const s = this.state;
     s.busy = true;
+    s.pending = "buy";
     this.lastOrderAt = Date.now();
+    s.nextOrderAt = this.lastOrderAt + this.rails.throttleMs;
+    s.lastBlock = null;
     this.emit();
     const r = await this.exec.open(side, this.rails.clipUsd, mid).catch((e) => ({ ok: false, error: String(e) }) as ExecResult);
     s.busy = false;
+    s.pending = null;
     if (r.ok && r.size) {
       const px = r.px || mid;
+      const notional = r.usd ?? r.size * px;
       s.size = side * r.size;
       s.entryPx = px;
+      s.entryAt = Date.now();
+      s.cost = notional;
       s.band = side;
       s.fees += r.fee ?? 0;
-      s.volume += r.size * px;
-      s.fills.push({
-        at: Date.now(),
-        action: side > 0 ? "open-long" : "open-short",
-        px,
-        size: r.size,
-        notional: r.size * px,
-        fee: r.fee ?? 0,
-        reason,
-        txid: r.txid,
-        block: r.block,
-      });
+      s.volume += notional;
+      s.fills.push({ at: Date.now(), action: side > 0 ? "open-long" : "open-short", px, size: r.size, notional, fee: r.fee ?? 0, reason, txid: r.txid, block: r.block });
       s.lastError = "";
+      s.lastBlock = null;
     } else {
-      // a refused open drops the target back to flat so we don't hammer the venue
+      // a refused buy leaves the ride in cash, honestly: the rider moves out
+      // and back in to try again, so a failing venue is never hammered
       s.target = 0;
-      s.lastError = r.error ?? "order refused";
+      this.block("buy", r.error ?? "order refused");
       this.declinedAt = Date.now();
     }
+    s.cashLeft = this.exec.cash?.() ?? s.cashLeft;
     this.emit();
   }
 
-  private async closeNow(mid: number, reason: Fill["reason"]) {
+  private async closeNow(mid: number, reason: FillReason) {
     const s = this.state;
     if (!s.size) {
       s.band = 0;
       return;
     }
     s.busy = true;
+    s.pending = "sell";
     this.lastOrderAt = Date.now();
+    s.nextOrderAt = this.lastOrderAt + this.rails.throttleMs;
+    s.lastBlock = null;
     this.emit();
     const r = await this.exec.close(mid).catch((e) => ({ ok: false, error: String(e) }) as ExecResult);
     s.busy = false;
+    s.pending = null;
     if (r.ok) {
       const px = r.px || mid;
       const size = Math.abs(s.size);
+      const notional = r.usd ?? size * px;
       const pnl = r.netPnl ?? s.size * (px - s.entryPx);
       s.realized += pnl;
       s.fees += r.fee ?? 0;
-      s.volume += size * px;
-      s.fills.push({
-        at: Date.now(),
-        action: "close",
-        px,
-        size,
-        notional: size * px,
-        fee: r.fee ?? 0,
-        pnl,
-        reason,
-        txid: r.txid,
-        block: r.block,
-      });
+      s.volume += notional;
+      s.fills.push({ at: Date.now(), action: "close", px, size, notional, fee: r.fee ?? 0, pnl, reason, txid: r.txid, block: r.block });
       s.size = 0;
       s.entryPx = 0;
+      s.entryAt = 0;
+      s.cost = 0;
       s.band = 0;
       s.lastError = "";
+      s.lastBlock = null;
     } else {
-      s.lastError = r.error ?? "sell refused";
+      this.block("sell", r.error ?? "sell refused");
       this.sellDeclined = true;
       this.declinedAt = Date.now();
       s.target = s.band;
     }
+    s.cashLeft = this.exec.cash?.() ?? s.cashLeft;
     this.emit();
   }
 
-  /** End the ride and ask to sell. Safe to call more than once; asks once. */
+  /** End the ride and sell. Safe to call more than once; sells once. */
   end(mid: number, reason = "end"): Promise<void> {
     if (this.state.status === "ended") return Promise.resolve();
     return (this.ending ??= this.finish(mid, reason));
@@ -317,19 +383,43 @@ export function clampRails(r: Rails): Rails {
   };
 }
 
-/** Practice executor: fills at the live pool price with an assumed swap cost; no money moves. */
+/**
+ * Paper executor for the localhost QA ride: fills at the live pool price with
+ * an assumed swap cost; no money moves. With a budget it keeps the same books
+ * as a live ride (a buy spends from what is left, a sell puts its USDC back),
+ * so "budget used up" shows exactly as it would live.
+ */
 export class PaperExecutor implements Executor {
   readonly kind = "paper" as const;
   private pos = 0;
-  constructor(private takerBps = 30) {}
+  private cashUsd: number | null;
+  constructor(
+    private takerBps = 30,
+    budgetUsd: number | null = null,
+    private floorUsd = 1,
+  ) {
+    this.cashUsd = budgetUsd;
+  }
+  cash() {
+    return this.cashUsd;
+  }
   async open(side: 1 | -1, usd: number, mid: number): Promise<ExecResult> {
-    const size = usd / mid;
+    if (this.pos) return { ok: false, error: "This ride already holds stock." };
+    let spend = usd;
+    if (this.cashUsd != null) {
+      spend = Math.min(usd, this.cashUsd);
+      if (spend < this.floorUsd) return { ok: false, error: `Ride budget used up: $${this.cashUsd.toFixed(2)} left, under the $${this.floorUsd} floor.` };
+      this.cashUsd -= spend;
+    }
+    const size = spend / mid;
     this.pos = side * size;
-    return { ok: true, px: mid, size, fee: (usd * this.takerBps) / 1e4 };
+    return { ok: true, px: mid, size, usd: spend, fee: (spend * this.takerBps) / 1e4 };
   }
   async close(mid: number): Promise<ExecResult> {
     const size = Math.abs(this.pos);
     this.pos = 0;
-    return { ok: true, px: mid, size, fee: (size * mid * this.takerBps) / 1e4 };
+    const usd = size * mid;
+    if (this.cashUsd != null) this.cashUsd += usd;
+    return { ok: true, px: mid, size, usd, fee: (usd * this.takerBps) / 1e4 };
   }
 }
