@@ -15,6 +15,7 @@ import { createPublicClient, createWalletClient, custom, erc20Abi, formatUnits, 
 import { base } from "viem/chains";
 import { BASE_RPC, STOCKS, STOCK_NAMES, STOCK_DECIMALS, USDC, USDC_DECIMALS, type Stock } from "@/lib/base/config";
 import { baseProvider, findRideAccount, loadBaseAccount, restoredAccounts, signInWithBase, signOutBase } from "./baseAccount";
+import { installPopupWatch, setPopupRetry, withPopup } from "./popup";
 
 export const publicClient = createPublicClient({ chain: base, transport: http(BASE_RPC) });
 
@@ -54,9 +55,11 @@ export interface Holdings {
   usdc: number | null;
   /** USDC in smallest units */
   usdcUnits: bigint | null;
+  /** ETH in wei */
+  ethWei: bigint | null;
   stocks: Partial<Record<Stock, bigint>>;
 }
-const empty = (): Holdings => ({ eth: null, usdc: null, usdcUnits: null, stocks: {} });
+const empty = (): Holdings => ({ eth: null, usdc: null, usdcUnits: null, ethWei: null, stocks: {} });
 
 async function readHoldings(a: Address): Promise<Holdings> {
   const [e, u, ...s] = await Promise.all([
@@ -68,7 +71,7 @@ async function readHoldings(a: Address): Promise<Holdings> {
   STOCK_NAMES.forEach((n, i) => {
     if (s[i] !== null) stocks[n] = s[i] as bigint;
   });
-  return { eth: e === null ? null : Number(formatUnits(e, 18)), usdc: u === null ? null : Number(formatUnits(u, USDC_DECIMALS)), usdcUnits: u, stocks };
+  return { eth: e === null ? null : Number(formatUnits(e, 18)), usdc: u === null ? null : Number(formatUnits(u, USDC_DECIMALS)), usdcUnits: u, ethWei: e, stocks };
 }
 
 export type WalletKind = "base" | "injected";
@@ -88,9 +91,13 @@ export interface BaseWallet {
   canRide: boolean;
   eth: number | null;
   usdc: number | null;
+  /** the Base Account's exact balances: USDC units and ETH wei */
+  mine: Holdings;
   stocks: Partial<Record<Stock, bigint>>;
   ride: Holdings;
   funderHoldings: Holdings;
+  /** the other wallet's name, as it says it ("Rabby", "MetaMask"), for plain error lines */
+  funderName: string;
   busy: string;
   error: string;
   /** Sign in with Base */
@@ -128,6 +135,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   baseOwner = baseAcct?.owner ?? null;
 
   useEffect(() => {
+    installPopupWatch();
     // wallets inject a moment after load
     const look = () => setHasWallet(!!getProvider());
     look();
@@ -191,13 +199,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setBusy("signing in");
     setError("");
     try {
-      const s = await signInWithBase();
+      // the Coinbase window (email code or passkey): the panel keeps the rider oriented while it is open
+      const { s, sub } = await withPopup("signin", async () => {
+        const s = await signInWithBase();
+        return { s, sub: s.sub ?? (await findRideAccount(s.owner, true)) };
+      });
       // the sign-in message is checked here too (ERC-6492 aware): a wrong signature is refused
       if (s.message && s.signature) {
         const ok = await publicClient.verifyMessage({ address: s.owner, message: s.message, signature: s.signature }).catch(() => null);
         if (ok === false) throw new Error("The sign-in signature did not check out. Try again.");
       }
-      const sub = s.sub ?? (await findRideAccount(s.owner, true));
       setMine(empty());
       setRide(empty());
       setBaseAcct({ owner: s.owner, sub });
@@ -208,6 +219,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       setBusy("");
     }
   }, []);
+
+  // "Start over" in the Coinbase window panel opens a fresh sign-in
+  useEffect(() => {
+    setPopupRetry("signin", () => void signIn());
+    return () => setPopupRetry("signin", null);
+  }, [signIn]);
 
   const connect = useCallback(async () => {
     const provider = getProvider();
@@ -257,9 +274,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       canRide: !!baseAcct?.sub,
       eth: mine.eth,
       usdc: mine.usdc,
+      mine,
       stocks: mine.stocks,
       ride,
       funderHoldings: funderH,
+      funderName: walletName(),
       busy,
       error,
       signIn,
@@ -277,6 +296,17 @@ export function useWallet(): BaseWallet {
   const v = useContext(Ctx);
   if (!v) throw new Error("useWallet outside WalletProvider");
   return v;
+}
+
+/** The injected wallet's own name, for lines like "Rabby says this would fail". */
+export function walletName(): string {
+  const p = getProvider() as unknown as Record<string, unknown> | null;
+  if (!p) return "Your wallet";
+  if (p.isRabby) return "Rabby";
+  if (p.isCoinbaseWallet) return "Coinbase Wallet";
+  if (p.isPhantom) return "Phantom";
+  if (p.isMetaMask) return "MetaMask";
+  return "Your wallet";
 }
 
 export const stockUnits = (u: bigint | undefined) => (u === undefined ? null : Number(formatUnits(u, STOCK_DECIMALS)));
