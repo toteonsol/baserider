@@ -12,14 +12,28 @@ import type { Challenge } from "@/lib/game/challenge";
 import { usePools, tickerOf } from "@/lib/usePools";
 import { setupLine, railLevels, fmtPx } from "@/lib/cup/rails";
 import { RAIL_LIMITS } from "@/lib/ride/engine";
-import { budgetLine } from "@/lib/ride/budget";
-import { NO_POPUPS_LINE, needsGasTopUp } from "@/lib/cup/gate";
+import { budgetLine, permissionAllowance } from "@/lib/ride/budget";
+import { NO_POPUPS_LINE } from "@/lib/cup/gate";
+import { readiness, type Fix } from "@/lib/money/readiness";
+import { fmtUsdcDown } from "@/lib/money/amounts";
 import { MAX_BUDGET_USD, MIN_BUDGET_USD, MIN_CLIP_USD, PAYMASTER_URL } from "@/lib/base/config";
 import { useCup } from "@/lib/cup/useCup";
 import { useDialog, dialogProps } from "@/lib/useDialog";
 import { usd } from "@/lib/fmt";
 
-export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow; bridge: LiveBridge; challenge: Challenge | null; onTrade: () => void }) {
+export function RideSetup({
+  flow,
+  bridge,
+  challenge,
+  onTrade,
+  onMoney,
+}: {
+  flow: RideFlow;
+  bridge: LiveBridge;
+  challenge: Challenge | null;
+  onTrade: () => void;
+  onMoney: () => void;
+}) {
   const dlg = useDialog<HTMLDivElement>(true, flow.close);
   const pools = usePools();
   const cup = useCup();
@@ -32,20 +46,27 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
   const g = flow.gate;
   const w = bridge.wallet;
   const dare = challenge && challenge.stock === stock ? challenge : null;
-  const gasOk = PAYMASTER_URL ? true : w.ride.eth == null ? null : !needsGasTopUp({ paymaster: false, rideEth: w.ride.eth }) || (w.eth ?? 0) >= 0.0002;
-  const lights: [string, boolean | null][] = [
-    ["Region", bridge.region.checked ? !bridge.region.blocked : null],
-    ["Base Account", w.canRide],
-    [`USDC ${usd(r.clipUsd, 0)}+`, w.canRide ? (w.usdc == null ? null : w.usdc >= r.clipUsd) : false],
-    [PAYMASTER_URL ? "Gas sponsored" : "Gas", w.canRide ? gasOk : false],
-  ];
+  // the same checklist Money shows, each with its fix
+  const items = readiness({
+    signedIn: w.canRide,
+    usdcUnits: w.canRide ? w.mine.usdcUnits : null,
+    clipUsd: r.clipUsd,
+    ethWei: w.canRide ? w.mine.ethWei : null,
+    rideEthWei: w.ride.ethWei,
+    paymaster: !!PAYMASTER_URL,
+    region: bridge.region,
+  });
+  const fix = (f: Fix) => (f === "signin" ? void w.signIn() : f ? onMoney() : undefined);
+  // what the approval will be: the budget, capped only by the balance and the $50 max
+  const allow = w.mine.usdcUnits != null ? permissionAllowance(bridge.budgetUsd, w.mine.usdcUnits) : null;
+  const allowText = allow?.capped === "balance" ? `${fmtUsdcDown(allow.units)} USDC` : usd(bridge.budgetUsd, 0);
   const mb = flow.minBuy;
   const step = bridge.armStep;
   const stepLine =
     step === "gas"
-      ? "Approve the gas top-up in Base Account (sent once to your ride account)"
+      ? "Approve the gas top-up in your Coinbase window (sent once to your ride account)"
       : step === "permission"
-        ? `Approve your ${usd(bridge.budgetUsd, 0)} ride budget in Base Account`
+        ? `Approve your ${allowText} ride budget in your Coinbase window`
         : step === "register"
           ? "Setting up your ride account, no popup"
           : null;
@@ -138,6 +159,11 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
           <p className="mt-2 text-[13.5px] font-bold leading-snug text-bone" data-testid="setup-budget">
             {budgetLine(bridge.budgetUsd, r.clipUsd)}
           </p>
+          {allow?.capped === "balance" && (
+            <p className="mt-1 text-[12.5px] font-bold leading-snug text-amber" data-testid="setup-capped">
+              Your Base Account holds {fmtUsdcDown(allow.units)} USDC, so the approval will be {fmtUsdcDown(allow.units)} USDC, not {usd(bridge.budgetUsd, 0)}. Add USDC in Money for the full budget.
+            </p>
+          )}
           <p className="mt-1 text-[11.5px] leading-snug text-flat">
             The budget is the most this ride can take from your Base Account. A sell puts its USDC back into the ride, so the budget only shrinks by what the ride
             loses or pays in costs. It ends when the ride ends.
@@ -156,15 +182,26 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
           <p className="mb-2 text-[13px] font-bold leading-snug text-bone" data-testid="setup-nopopups">
             {NO_POPUPS_LINE}
           </p>
-          <div className="grid grid-cols-2 gap-1.5 min-[560px]:grid-cols-4" data-testid="setup-lights">
-            {lights.map(([k, ok]) => (
-              <div key={k} className={`flex items-center gap-2 border-2 px-2.5 py-1.5 text-[12px] font-bold ${ok ? "border-[#0052FF]/70 text-bone" : "border-steel text-flat"}`}>
-                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${ok ? "bg-[#4d8bff]" : ok === null ? "animate-pulse bg-steel" : "bg-steel"}`} aria-hidden />
-                {k}
-                <span className="sr-only">{ok ? "ready" : ok === null ? "checking" : k === "Region" ? "not available" : "not yet"}</span>
-              </div>
+          <ul className="grid gap-1.5 min-[560px]:grid-cols-2" data-testid="setup-lights">
+            {items.map((it) => (
+              <li
+                key={it.key}
+                className={`flex items-center gap-2 border-2 px-2.5 py-1.5 ${it.ok ? "border-[#0052FF]/70" : it.ok === false ? "border-amber/60" : "border-steel"}`}
+                data-ok={String(it.ok)}
+              >
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${it.ok ? "bg-[#4d8bff]" : it.ok === false ? "bg-amber" : "animate-pulse bg-steel"}`} aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[12px] font-bold text-bone">{it.label}</span>
+                  {it.ok !== true && <span className="block text-[11px] leading-snug text-flat">{it.line}</span>}
+                </span>
+                {it.fix && (
+                  <button onClick={() => fix(it.fix)} className="display shrink-0 border-2 border-[#0052FF] px-2 py-1 text-[10.5px] font-black uppercase text-bone hover:bg-[#0052FF]/20">
+                    {it.fix === "signin" ? "Sign in" : it.fix === "add-usdc" ? "Add USDC" : "Add ETH"}
+                  </button>
+                )}
+              </li>
             ))}
-          </div>
+          </ul>
           <div className={`mt-3 border-2 p-3 ${g.kind === "blocked" ? "border-blood/70" : g.kind === "ready" ? "border-[#0052FF]" : "border-steel"}`} data-testid="setup-gate">
             <div className="display text-[14px] font-black uppercase text-bone">{g.title}</div>
             <p className="mt-1 text-[12.5px] leading-snug text-flat">{g.line}</p>
@@ -177,7 +214,7 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
             {(w.error || bridge.armError) && <p className="mt-1.5 text-[12px] text-blood">{bridge.armError || w.error}</p>}
           </div>
           <p className="mt-2 text-[11.5px] leading-snug text-flat">
-            Your lane is your position: right holds {t}, centre and left hold cash. Spot only, no short. Trades can lose money and every swap has costs. Not for US users.
+            Two meanings: the right lane is HOLD {t}, the left two lanes are CASH. Red cars never trade. Spot only, no short. Trades can lose money and every swap has costs. Not for US users.
           </p>
           {(g.kind === "signin" || g.kind === "needs-base") && (
             <p className="mt-1.5 text-[11.5px] leading-snug text-flat" data-testid="setup-other-wallet">
@@ -192,7 +229,7 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
                 className="gp-btn gp-btn-primary display flex-1 border-2 border-[#0052FF] bg-[#0052FF] px-5 py-3.5 text-[13px] font-black uppercase tracking-wide text-white disabled:opacity-50"
                 data-testid="setup-go"
               >
-                {flow.pending ? "Approving in Base Account" : g.cta}
+                {flow.pending ? "Waiting for your Coinbase window" : g.cta}
               </button>
             )}
             {flow.qa && (

@@ -1,19 +1,23 @@
 "use client";
 /**
- * The live bridge: RIDE, SURFER and PULSE drive spot swaps on Base.
+ * The live bridge: a ride's spot swaps on Base, in two steps.
  *
- *   arm()               "Approve and ride": one Base Account approval (the
+ *   approve()           "Approve and ride": one Base Account approval (the
  *                       ride budget as a spend permission that ends with the
- *                       ride), then the road opens
- *   setTargetRef(side)  a lane changed: +1 buy, 0 flat, -1 sell
- *   flattenRef()        the run ended: sell
- *   realRef             what really happened
+ *                       ride window). Nothing trades yet: the Ready screen
+ *                       shows what was approved and waits for Start.
+ *   start()             Start: the engine is built on that approval and the
+ *                       ride's clock starts. Lane changes route in through
+ *                       setTargetRef (+1 HOLD, 0 or -1 CASH).
+ *   cancelApproval()    "Not now" on the Ready screen: the permission is
+ *                       revoked by the ride account, no popup.
+ *   flattenRef()        Exit: sell and end
+ *   crashRef()          a crash in the game: counted, never a trade
  *   close               after the ride: everything in the ride account goes
  *                       home to the Base Account and the permission is revoked
  *
  * In the ride, the ride account (the Base Account's Sub Account) sends every
- * swap with no popup. Practice (not armed) leaves the refs unset, so no money
- * is involved.
+ * swap with no popup.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RideEngine, DEFAULT_RAILS, type Band, type Rails, type RideState } from "./engine";
@@ -47,6 +51,24 @@ export interface RealSnapshot {
   asset?: string;
 }
 
+/** The approved ride, before Start. */
+export interface Approved {
+  grant: RideGrant;
+  stock: string;
+  /** the budget the permission allows, dollars */
+  budget: number;
+  /** the budget the rider chose, dollars */
+  asked: number;
+}
+
+/** A ride must start with this much of its approval window left (the timer, plus time to sell and send home). */
+export const START_MARGIN_SEC = 120;
+
+/** How long the engine may run on a grant that ends at `endsAt`: the ride length, or less if the approval is running out. */
+export function rideSecondsLeft(endsAt: number, durationSec: number, now = Date.now()): number {
+  return Math.min(durationSec, Math.floor((endsAt - now) / 1000) - START_MARGIN_SEC);
+}
+
 export function useLiveBridge(asset: string) {
   const wallet = useWallet();
   const feed = useMarketFeed(asset);
@@ -59,15 +81,16 @@ export function useLiveBridge(asset: string) {
   const [budgetUsd, setBudgetRaw] = useState(DEFAULT_BUDGET_USD);
   const setBudget = useCallback((v: number) => setBudgetRaw(clampBudget(v)), []);
   const [armStep, setArmStep] = useState<OpenStep | null>(null);
-  /** the live ride's budget: what it may still take from the Base Account */
+  const [approved, setApproved] = useState<Approved | null>(null);
+  /** the live ride's budget: what it may still spend */
   const [account, setAccount] = useState<{ budget: number; left: number; endsAt: number } | null>(null);
   const [close, setClose] = useState<RideClose | null>(null);
-  const grantRef = useRef<RideGrant | null>(null);
   const engine = useRef<RideEngine | null>(null);
   const passenger = useRef(new Passenger());
 
   const setTargetRef = useRef<((side: number) => void) | null>(null);
   const flattenRef = useRef<(() => void) | null>(null);
+  const crashRef = useRef<(() => void) | null>(null);
   const realRef = useRef<RealSnapshot | null>(null);
   const feedRef = useRef(feed);
   feedRef.current = feed;
@@ -81,8 +104,8 @@ export function useLiveBridge(asset: string) {
     if (v) engine.current?.setTarget(0);
     radio(
       v
-        ? { kind: "tip", tone: "info", title: "Sitting out", body: "If you hold stock, the ride sells it. New lanes will not swap until you tap Back in." }
-        : { kind: "tip", tone: "good", title: "Back in", body: "Lane changes can swap again." },
+        ? { kind: "tip", tone: "info", title: "Sitting out", body: "If you hold stock, the ride sells it. New lanes will not trade until you tap Back in." }
+        : { kind: "tip", tone: "good", title: "Back in", body: "Lane changes can trade again." },
     );
   }, []);
 
@@ -105,20 +128,18 @@ export function useLiveBridge(asset: string) {
   };
   const canArm = ready.wallet && ready.gas && ready.usdc && !!feed.market && !region.blocked;
 
-  /** Arm: one Base Account approval, then build the engine and publish the refs the worlds call. */
-  const arm = useCallback(async () => {
+  /** Approve: one Base Account approval. The ride waits on the Ready screen for Start. */
+  const approve = useCallback(async () => {
     setArmError("");
     if (region.blocked) return setArmError("Live riding isn't available in your region.");
     const m = feedRef.current.market;
     if (!m || !isStock(m.name)) return setArmError("Waiting for the live pool price.");
     if (wallet.kind !== "base" || !wallet.owner || !wallet.sub) return setArmError("Riding needs Base Account. Sign in with Base first.");
     if (rails.clipUsd > budgetUsd) return setArmError("Each buy is bigger than the budget.");
-    const owner: string = wallet.owner;
-    let grant: RideGrant;
     let sawGas = false;
     let gasSent = false;
     try {
-      grant = await openRide({
+      const grant = await openRide({
         owner: wallet.owner,
         sub: wallet.sub,
         budgetUsd,
@@ -129,43 +150,56 @@ export function useLiveBridge(asset: string) {
           setArmStep(st);
         },
       });
+      setArmStep(null);
+      setClose(null);
+      setApproved({ grant, stock: m.name, budget: Number(grant.budget) / 10 ** USDC_DECIMALS, asked: budgetUsd });
     } catch (err) {
       const msg = errLine(err);
       setArmStep(null);
       void wallet.refresh();
       const gasNote = gasSent ? " The gas top-up already landed and stays in your ride account for next time." : "";
-      return setArmError(
+      setArmError(
         (err as { code?: number })?.code === 4001 || /reject|denied|declin|closed/i.test(msg)
-          ? `You closed Base Account before approving. The ride did not start and no USDC moved.${gasNote}`
+          ? `You closed the Coinbase window before approving. The ride did not start and no USDC moved.${gasNote}`
           : `The ride did not start: ${msg}${gasNote}`,
       );
     }
-    setArmStep(null);
-    grantRef.current = grant;
-    setClose(null);
-    const budget = Number(grant.budget) / 10 ** USDC_DECIMALS;
+  }, [wallet, rails, region, budgetUsd]);
+
+  /** "Not now" on the Ready screen: revoke the approval with no popup. */
+  const cancelApproval = useCallback(() => {
+    const a = approved;
+    setApproved(null);
+    if (a) void closeRide(a.grant).finally(() => void wallet.refresh());
+  }, [approved, wallet]);
+
+  /** Start: build the engine on the approval and start the ride's clock. False when the approval ran out. */
+  const start = useCallback((): boolean => {
+    const a = approved;
+    if (!a || !wallet.owner) return false;
+    const grant = a.grant;
+    const secs = rideSecondsLeft(grant.endsAt, rails.durationSec);
+    if (secs < 60) {
+      setApproved(null);
+      setArmError("Your approval has nearly run out, so this ride did not start. Approve again for a fresh one.");
+      void closeRide(grant);
+      return false;
+    }
+    const stock = a.stock;
+    if (!isStock(stock)) return false;
+    const owner: string = wallet.owner;
+    const rideRails = { ...rails, durationSec: secs };
+    setApproved(null);
+    const budget = a.budget;
     setAccount({ budget, left: budget, endsAt: grant.endsAt });
-    const exec = new BaseExecutor(grant, m.name, (pulled) => setAccount({ budget, left: Math.max(0, budget - Number(pulled) / 10 ** USDC_DECIMALS), endsAt: grant.endsAt }));
-    const e = new RideEngine(exec, rails);
+    const exec = new BaseExecutor(grant, stock, (cashLeft) => setAccount({ budget, left: Math.max(0, cashLeft), endsAt: grant.endsAt }));
+    const e = new RideEngine(exec, rideRails);
     let seen = 0;
     const autopilot = modeRef.current === "passenger";
     e.subscribe((s) => {
       setState(s);
       // collect every fill's tx before a final submit can take the trail
-      for (; seen < s.fills.length; seen++) {
-        const f = s.fills[seen];
-        pushRideTx(f.txid);
-        const fmtPx = f.px.toLocaleString("en-US", { maximumFractionDigits: 2 });
-        const result = f.pnl != null ? ` · ${f.pnl >= 0 ? "+" : "−"}$${Math.abs(f.pnl).toFixed(2)}` : "";
-        radio({
-          kind: "ride",
-          tone: f.action === "close" ? (f.pnl != null && f.pnl < 0 ? "warn" : "good") : "info",
-          title: `${f.action === "close" ? "Sold" : "Bought"} ${f.size.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${m.name} @ ${fmtPx}${f.action === "close" ? result : ""}`,
-          body: `${f.reason === "stop" ? "Stop" : f.reason === "take" ? "Take profit" : autopilot ? "Passenger" : "You"} · $${f.notional.toFixed(2)} swapped on Base`,
-          asset: m.name,
-          tx: f.txid,
-        });
-      }
+      for (; seen < s.fills.length; seen++) pushRideTx(s.fills[seen].txid);
       if (s.status === "ended" && engine.current === e) {
         // the ride account sends everything home and revokes the permission: no popup
         setClose({ status: "closing", usdc: 0, stocks: [], tx: null, revoked: false, endsAt: grant.endsAt });
@@ -173,26 +207,14 @@ export function useLiveBridge(asset: string) {
           .then(setClose)
           .catch((err) => setClose({ status: "failed", usdc: 0, stocks: [], tx: null, revoked: false, endsAt: grant.endsAt, error: errLine(err) }))
           .finally(() => void wallet.refresh());
-        const rec = saveReceipt(s, { asset: m.name, mode: "live", autopilot, rails: e.rails, owner, lastMid: feedRef.current.mid });
+        const rec = saveReceipt(s, { asset: stock, mode: "live", autopilot, rails: e.rails, owner, lastMid: feedRef.current.mid });
         setReceipt(rec);
         logActivity({ owner, kind: "ride", route: "passkey", receipt: rec });
-        radio({
-          kind: "ride",
-          tone: rec.net >= 0 ? "good" : "warn",
-          title: `${s.endReason === "end" ? "Timer · " : s.endReason === "loss-limit" ? "Max loss · " : ""}${autopilot ? "Passenger" : "Your"} ride on ${m.name} ended: ${rec.net >= 0 ? "+" : "−"}$${Math.abs(rec.net).toFixed(2)} · receipt ready`,
-          body: s.size
-            ? `The sell did not go through, so ${Math.abs(s.size).toFixed(6)} ${m.name} goes home to your Base Account. Sell it from Money.`
-            : `${rec.trades} round trips, $${Math.round(rec.volume)} volume, about $${rec.fees.toFixed(2)} gas. Every swap is on the receipt.`,
-          asset: m.name,
-          tx: rec.fills.find((x) => x.txid)?.txid,
-        });
-        if (rec.trades >= 3 && rec.net < 0)
-          radio({ kind: "tip", tone: "info", title: "Tip: every round trip costs money", body: "Pool fees, slippage and gas apply to each buy and sell. Hold a lane longer, or stay flat." });
         if (s.fills.length) {
           submitLiveRide({
             owner,
             mode: autopilot ? "passenger" : "drive",
-            asset: m.name,
+            asset: stock,
             volume: s.volume,
             fees: s.fees,
             pnl: rec.net,
@@ -209,9 +231,9 @@ export function useLiveBridge(asset: string) {
         // realised net already carries the closes' fees; open fees ride in `fees`
         pnl: s.realized + (s.size ? s.size * (feedRef.current.mid - s.entryPx) : 0),
         feesInPnl: false,
-        asset: m.name,
+        asset: stock,
         last: f ? `${f.action === "close" ? "sold" : "bought"} @ ${f.px.toFixed(2)}` : null,
-        note: s.busy ? "swapping on Base…" : s.lastError ? (s.size ? `${s.lastError} Steer to centre to try the sell again; the ride's end sells too.` : `${s.lastError} You're flat.`) : null,
+        note: s.pending ? (s.pending === "buy" ? "buying on Base" : "selling on Base") : s.lastBlock ? s.lastBlock.title : null,
       };
     });
     takeRideTxids(); // a fresh trail for this ride
@@ -225,13 +247,15 @@ export function useLiveBridge(asset: string) {
     setTargetRef.current = (side: number) => {
       if (modeRef.current === "passenger") return; // the autopilot steers
       if (sitOutRef.current) return; // sitting out: lanes don't trade
-      e.setTarget((side > 0 ? 1 : side < 0 ? -1 : 0) as Band);
+      e.setTarget((side > 0 ? 1 : 0) as Band);
     };
     flattenRef.current = () => {
       void e.end(feedRef.current.mid, "rider");
     };
+    crashRef.current = () => e.crash();
     setArmed(true);
-  }, [wallet.kind, wallet.owner, wallet.sub, wallet.refresh, rails, region, budgetUsd]);
+    return true;
+  }, [approved, wallet, rails]);
 
   const disarm = useCallback(async () => {
     const e = engine.current;
@@ -239,6 +263,7 @@ export function useLiveBridge(asset: string) {
     engine.current = null;
     setTargetRef.current = null;
     flattenRef.current = null;
+    crashRef.current = null;
     setArmed(false);
     void wallet.refresh();
   }, [wallet]);
@@ -256,12 +281,24 @@ export function useLiveBridge(asset: string) {
     void e.tick(feed.mid, mode === "passenger" ? "passenger" : "player");
   }, [feed.series, feed.mid, feed.flow, mode]);
 
-  // a ride the rails ended (timer, max loss) leaves live mode cleanly, so the
-  // receipt shows and the cockpit is ready for the next one
+  // a throttled move (one trade every few seconds) goes as soon as its turn
+  // comes, even if the price feed is quiet
+  useEffect(() => {
+    if (!armed) return;
+    const id = setInterval(() => {
+      const e = engine.current;
+      if (e && e.state.status === "riding" && e.state.target !== e.state.band && !e.state.busy && feedRef.current.mid)
+        void e.tick(feedRef.current.mid, modeRef.current === "passenger" ? "passenger" : "player");
+    }, 1000);
+    return () => clearInterval(id);
+  }, [armed]);
+
+  // a ride the rails ended (timer, max loss) leaves live mode cleanly
   useEffect(() => {
     if (armed && state?.status === "ended") {
       setTargetRef.current = null;
       flattenRef.current = null;
+      crashRef.current = null;
       engine.current = null;
       setArmed(false);
       void wallet.refresh();
@@ -294,7 +331,10 @@ export function useLiveBridge(asset: string) {
     receipt,
     dismissReceipt: () => setReceipt(null),
     armed,
-    arm,
+    approve,
+    approved,
+    cancelApproval,
+    start,
     disarm,
     canArm,
     ready,
@@ -311,7 +351,7 @@ export function useLiveBridge(asset: string) {
     setRails,
     state,
     signal: readSignal(feed.series, feed.flow),
-    refs: { setTargetRef, flattenRef, realRef },
+    refs: { setTargetRef, flattenRef, crashRef, realRef },
   };
 }
 

@@ -750,3 +750,26 @@ body {
     animation: none;
   }
 }
+
+/* ── BASE RIDER · the ride's moments ─────────────────────────────────────
+   br-count   the 3-2-1 before the road: each number lands and settles
+   br-in      a toast or a gate moment sliding in, then staying put
+   br-fall    confetti for a take profit, in Base blue and white
+   All calm: nothing flashes, and reduced motion turns them off. */
+@keyframes br-count {
+  0% { opacity: 0; transform: scale(1.6); }
+  35% { opacity: 1; transform: scale(0.96); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes br-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes br-fall {
+  0% { opacity: 0; transform: translate3d(0, -10vh, 0) rotate(0deg); }
+  10% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--dx, 0), 105vh, 0) rotate(var(--rot, 540deg)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .br-anim { animation: none !important; }
+}

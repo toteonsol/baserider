@@ -34,6 +34,9 @@ import { useRideFlow } from "@/lib/cup/useRideFlow";
 import { useQaRide } from "@/lib/cup/useQaRide";
 import { useIncomingLinks } from "@/lib/cup/useIncomingLinks";
 import { usd } from "@/lib/fmt";
+import { CoinbaseWindowPanel } from "@/components/wallet/CoinbaseWindowPanel";
+import { ReadyScreen } from "@/components/ride/ReadyScreen";
+import { tickerOf } from "@/lib/usePools";
 
 // the world is heavy (three.js); load it only when a ride opens
 const ThreeRide = dynamic(() => import("./ThreeRide"), { ssr: false });
@@ -50,7 +53,7 @@ export function Game() {
   const [qaRide, setQaRide] = useState(false);
   const [points, setPoints] = useState(false);
   const bridge = useLiveBridge(asset);
-  const qa = useQaRide(bridge.feed, bridge.rails);
+  const qa = useQaRide(bridge.feed, bridge.rails, bridge.budgetUsd);
   const wallet = useWallet();
   const links = useIncomingLinks(setAsset);
   const crewRef = useRef<HTMLDivElement>(null);
@@ -73,7 +76,7 @@ export function Game() {
 
   const onRoad = useCallback(
     (isQa: boolean) => {
-      if (isQa) qa.arm();
+      if (isQa) qa.start();
       setQaRide(isQa);
       setRiding(true);
     },
@@ -114,6 +117,7 @@ export function Game() {
           onExit={exitRide}
           setTargetRef={src.refs.setTargetRef}
           flattenRef={src.refs.flattenRef}
+          crashRef={src.refs.crashRef}
           realRef={src.refs.realRef}
           armed={src.armed}
           mode={qaRide ? "turbo" : bridge.mode === "passenger" ? "passenger" : "turbo"}
@@ -123,17 +127,42 @@ export function Game() {
             state: src.state,
             takePct: bridge.rails.takePct,
             stopPct: bridge.rails.stopPct,
+            clipUsd: bridge.rails.clipUsd,
             mid: bridge.feed.mid,
             flow: bridge.feed.flow,
             qa: qaRide,
-            account: qaRide ? qaBudget(bridge.budgetUsd, bridge.rails.clipUsd, qa.state) : bridge.account,
+            account: qaRide ? { budget: bridge.budgetUsd, left: qa.state?.cashLeft ?? bridge.budgetUsd } : bridge.account,
             close: qaRide ? null : bridge.close,
             onRideAgain: rideAgain,
           }}
         />
+        <CoinbaseWindowPanel />
       </div>
     );
   }
+
+  /* ── approved: the Ready screen, then the countdown ── */
+  const readyView = flow.ready ? (
+    <ReadyScreen
+      info={{
+        ticker: tickerOf(flow.ready === "live" ? (bridge.approved?.stock ?? asset) : asset),
+        mid: bridge.feed.mid,
+        clipUsd: bridge.rails.clipUsd,
+        takePct: bridge.rails.takePct,
+        stopPct: bridge.rails.stopPct,
+        lossLimitUsd: bridge.rails.lossLimitUsd,
+        durationSec: bridge.rails.durationSec,
+        budget: flow.ready === "live" ? (bridge.approved?.budget ?? bridge.budgetUsd) : bridge.budgetUsd,
+        budgetUnits: flow.ready === "live" ? (bridge.approved?.grant.budget ?? null) : null,
+        asked: bridge.approved?.asked,
+        capped: flow.ready === "live" ? (bridge.approved?.grant.capped ?? null) : null,
+        endsAt: flow.ready === "live" ? (bridge.approved?.grant.endsAt ?? null) : null,
+        qa: flow.ready === "qa",
+      }}
+      onStart={flow.startRide}
+      onCancel={flow.cancelReady}
+    />
+  ) : null;
 
   const openRide = (s?: string) => (bridge.armed ? setRiding(true) : flow.open(s));
 
@@ -243,7 +272,9 @@ export function Game() {
 
       <MobileTabs tab={tab} onHome={() => go("home")} onTrade={() => go("trade")} onMoney={() => openMoney("wallet")} onYou={() => go("you")} />
 
-      {flow.sheet && <RideSetup flow={flow} bridge={bridge} challenge={links.challenge} onTrade={() => { flow.close(); go("trade"); }} />}
+      {flow.sheet && <RideSetup flow={flow} bridge={bridge} challenge={links.challenge} onTrade={() => { flow.close(); go("trade"); }} onMoney={() => { flow.close(); openMoney("wallet"); }} />}
+      {readyView}
+      <CoinbaseWindowPanel />
       {points && <PointsSheet onClose={() => setPoints(false)} />}
       {bridge.receipt && !bridge.armed && <ReceiptSheet receipt={bridge.receipt} onClose={bridge.dismissReceipt} />}
     </div>
@@ -286,12 +317,6 @@ function BaseSquare() {
   return <span aria-hidden className="inline-block h-3 w-3 shrink-0 rounded-[2px] bg-white" />;
 }
 
-/** The QA paper ride's budget chip: the same arithmetic as a live ride, on paper fills. */
-function qaBudget(budget: number, clip: number, s: { size: number; realized: number; fees: number } | null) {
-  if (!s) return { budget, left: budget };
-  const spent = (s.size ? clip : 0) - Math.min(0, s.realized - s.fees);
-  return { budget, left: Math.max(0, budget - spent) };
-}
 
 /** the night light behind the hero */
 function PitLane() {

@@ -5,8 +5,11 @@
  *   open(stock)  the ride setup sheet opens on that stock
  *   gate         what stands between the rider and a live ride (rideGate)
  *   go()         does the gate's one action: sign in with Base, open Money,
- *                or "Approve and ride" (arm the live bridge); the road opens
- *                once the bridge is armed
+ *                or "Approve and ride" (the one Base Account approval)
+ *   ready        after the approval: the Ready screen (what was approved,
+ *                what each side of the road means, Start). Nothing trades
+ *                and the clock does not run until Start.
+ *   startRide()  after the 3-2-1: the engine starts and the road opens
  *   minBuy       the smallest buy that gets a fair quote on this stock now
  *
  * The take-profit and stop rails get plain defaults the first time the sheet
@@ -19,6 +22,7 @@ import { useMinBuy } from "@/lib/ride/useMinBuy";
 import { tickerOf } from "@/lib/usePools";
 import { setRideAsset } from "@/lib/game/liveFeed";
 import { setLiveSession } from "@/lib/game/rideLog";
+import { setPopupRetry } from "@/lib/wallet/popup";
 import { rideGate, type Gate } from "./gate";
 import { qaAllowed } from "./useQaRide";
 
@@ -41,6 +45,7 @@ export function useRideFlow({
 }) {
   const [sheet, setSheet] = useState(false);
   const [pending, setPending] = useState(false);
+  const [ready, setReady] = useState<null | "live" | "qa">(null);
   const [qa, setQa] = useState(false);
   const defaulted = useRef(false);
   useEffect(() => setQa(qaAllowed()), []);
@@ -56,6 +61,7 @@ export function useRideFlow({
     region: bridge.region,
     eth: w.eth,
     usdc: w.usdc,
+    usdcUnits: w.mine.usdcUnits,
     rideEth: w.ride.eth,
     paymaster: !!PAYMASTER_URL,
     clipUsd: bridge.rails.clipUsd,
@@ -89,29 +95,56 @@ export function useRideFlow({
     }
     if (gate.action === "arm") {
       setPending(true);
-      void bridge.arm();
+      void bridge.approve();
     }
   }, [gate.action, w, bridge, onMoney]);
 
-  // the road opens once the bridge is armed; an arm error keeps the sheet open
+  // "Start over" in the Coinbase window panel asks for the approval again
+  useEffect(() => {
+    setPopupRetry("approve", () => {
+      setSheet(true);
+      go();
+    });
+    return () => setPopupRetry("approve", null);
+  }, [go]);
+
+  // once approved, the Ready screen; an approval error keeps the sheet open
   useEffect(() => {
     if (!pending) return;
-    if (bridge.armed) {
+    if (bridge.approved) {
       setPending(false);
       setSheet(false);
-      setLiveSession(Date.now());
-      onRoad(false);
+      setReady("live");
     } else if (bridge.armError) setPending(false);
-  }, [pending, bridge.armed, bridge.armError, onRoad]);
+  }, [pending, bridge.approved, bridge.armError]);
 
   const goQa = useCallback(() => {
     if (!qa) return;
     setSheet(false);
-    setLiveSession(Date.now());
-    onRoad(true);
-  }, [qa, onRoad]);
+    setReady("qa");
+  }, [qa]);
 
-  return { sheet, open, close: () => setSheet(false), gate, go, pending, qa, goQa, stock: asset as Stock, minBuy };
+  /** After the countdown: start the clock and open the road. */
+  const startRide = useCallback(() => {
+    const r = ready;
+    if (r === "live" && !bridge.start()) {
+      // the approval ran out on the Ready screen: back to setup, which says why
+      setReady(null);
+      setSheet(true);
+      return;
+    }
+    setReady(null);
+    setLiveSession(Date.now());
+    onRoad(r === "qa");
+  }, [ready, bridge, onRoad]);
+
+  /** "Not now" on the Ready screen: the approval is revoked, no popup. */
+  const cancelReady = useCallback(() => {
+    if (ready === "live") bridge.cancelApproval();
+    setReady(null);
+  }, [ready, bridge]);
+
+  return { sheet, open, close: () => setSheet(false), gate, go, pending, qa, goQa, ready, startRide, cancelReady, stock: asset as Stock, minBuy };
 }
 
 export type RideFlow = ReturnType<typeof useRideFlow>;
