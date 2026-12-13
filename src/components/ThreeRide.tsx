@@ -37,6 +37,9 @@ import { awardDare } from "@/lib/cup/store";
 import { RideResult } from "./cup/RideResult";
 import { RideHud } from "./cup/RideHud";
 import type { RideClose } from "@/lib/ride/rideAccount";
+import { useRideFeedback } from "@/lib/ride/useRideFeedback";
+import { CoachTip, LaneBar, MessageSlot, MomentCard, MoodEdges, PositionCard } from "./ride/RideOverlay";
+import type { Mood } from "@/lib/ride/feedback";
 
 /** Career-volume clubs · crossing one mid-ride is a celebrated moment. */
 import { CLUBS, fmtClub } from "@/lib/game/clubs";
@@ -383,6 +386,8 @@ export interface RideFeed {
   state: RideState | null;
   takePct: number;
   stopPct: number;
+  /** dollars each move into HOLD buys */
+  clipUsd: number;
   mid: number;
   flow: number;
   qa?: boolean;
@@ -554,6 +559,7 @@ export default function ThreeRide({
   setTargetRef,
   setLeverRef,
   flattenRef,
+  crashRef,
   realRef,
   armed = false,
   mode = "turbo",
@@ -570,6 +576,8 @@ export default function ThreeRide({
   /** throttle-driven clip multiplier (Turbo "leverage"). */
   setLeverRef?: React.RefObject<((m: number) => void) | null>;
   flattenRef?: React.RefObject<(() => void) | null>;
+  /** a red car was hit: counted by the engine, never a trade */
+  crashRef?: React.RefObject<(() => void) | null>;
   realRef?: React.RefObject<{
     volume: number;
     fees: number;
@@ -608,7 +616,28 @@ export default function ThreeRide({
     combo: 1,
     thr: 0,
     ghost: null as number | null, // metres the market car leads you by · + = market car ahead
+    dodges: 0,
+    streak: 0,
+    bestStreak: 0,
   });
+  /* what the road says about the money: position, messages, moments, coach */
+  const fb = useRideFeedback({
+    state: ride?.state ?? null,
+    mid: ride?.mid ?? 0,
+    ticker: rideTicker(),
+    clipUsd: ride?.clipUsd ?? 0,
+    cashLeft: ride?.account?.left ?? ride?.state?.cashLeft ?? null,
+    takePct: ride?.takePct ?? 0,
+    stopPct: ride?.stopPct ?? 0,
+    coach: mode !== "passenger",
+  });
+  const fbGameRef = useRef(fb.game);
+  fbGameRef.current = fb.game;
+  const moodRef = useRef<Mood>(fb.mood);
+  moodRef.current = fb.mood;
+  // the scene's own controls, for the buttons over it
+  const steerRef = useRef<((lane: number) => void) | null>(null);
+  const jumpRef = useRef<(() => void) | null>(null);
   const [pop, setPop] = useState<{ txt: string; color: string; id: number } | null>(null);
   const [real, setReal] = useState<{
     volume: number;
@@ -714,26 +743,6 @@ export default function ThreeRide({
     if (flashTimer.current) clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlash(null), 3800);
   };
-  // 🎯 ENGINE STATUS · read the trading layer's truth every 1.5s and translate
-  // it to plain words: what asset, what the engine is doing, what to expect
-  const [engineStatus, setEngineStatus] = useState<null | { head: string; line: string }>(null);
-  useEffect(() => {
-    if (!armed) {
-      setEngineStatus(null);
-      return;
-    }
-    const iv = setInterval(() => {
-      const r = realRef?.current;
-      if (!r) return;
-      const head = `${r.asset ?? "…"}`;
-      let line: string;
-      if (r.note) line = r.note;
-      else if (r.fills > 0 && r.last) line = `last: ${r.last}`;
-      else line = "no swap yet · move to the right lane to buy";
-      setEngineStatus({ head, line });
-    }, 1500);
-    return () => clearInterval(iv);
-  }, [armed, realRef]);
   const hudRef = useRef(hud);
   hudRef.current = hud;
   // read live mode/world inside the loop without restarting the scene effect
@@ -743,7 +752,7 @@ export default function ThreeRide({
   worldRef.current = world;
 
   /* ── THE END OF A RIDE ────────────────────────────────────────────────
-     Leaving (exit, three crashes, the rails' timer or max loss) asks the
+     Leaving (exit, the rails' timer or max loss) asks the
      engine to sell what the ride holds, then waits for the engine to finish
      so the result counts the closing sell too. The result is saved once. */
   const rideRef = useRef(ride);
@@ -764,7 +773,7 @@ export default function ThreeRide({
       mode: "3d",
       live: !!r && r.fills > 0,
       asset: stock,
-      sim: { volume: h.score, coins: h.coins, dodges: 0, bestStreak: 0, crashes: h.wrecks },
+      sim: { volume: h.score, coins: h.coins, dodges: h.dodges, bestStreak: h.bestStreak, crashes: h.wrecks },
       real: { fills: r?.fills ?? 0, volume: r?.volume ?? 0, fees: r?.fees ?? 0, pnl: r?.pnl ?? 0 },
     });
     setVerdict(ghostVerdict(ghostRef.current.km, ghostRef.current.g, rideTicker()));
@@ -847,9 +856,6 @@ export default function ThreeRide({
     pushBuzz(
       `🎨 ${next.name}${locked > 0 ? ` · ${locked} paint${locked > 1 ? "s" : ""} still locked · climb the clubs` : " · full garage!"}`);
   };
-  const [tut, setTut] = useState(false);
-  const tutRef = useRef(false);
-  tutRef.current = tut;
   const [rec, setRec] = useState(false);
   const recRef = useRef<ClipRecorder | null>(null);
   /* 🎬 auto-highlights ride along whenever the broadcast is on air in
@@ -909,10 +915,6 @@ export default function ThreeRide({
       live: armed && real.fills > 0,
     });
 
-  // First drive: explain the one idea that matters · lanes are positions.
-  useEffect(() => {
-    if (!localStorage.getItem("rtn-3d-tut")) setTut(true);
-  }, []);
   // never leave a recorder running after unmount
   useEffect(() => () => recRef.current?.stop(), []);
 
@@ -1115,6 +1117,56 @@ export default function ThreeRide({
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.5, 520, 1, 1, 130), railMat); // subdivided · the neon edge bends with the tarmac
       rail.position.set(x, 0.25, -200);
       scene.add(rail);
+    }
+    /* THE LANES SAY WHAT THEY MEAN. "CASH" is painted across the left two
+       lanes and "HOLD <ticker>" down the right one, again and again, and the
+       HOLD lane carries a tint strip and a bright line where cash ends. The
+       strip glows green while the held stock rises and red as it nears the
+       stop (set in the loop from the ride's mood). */
+    const moodUp = new THREE.Color(0x27f2a4);
+    const moodDown = new THREE.Color(0xff4d5e);
+    const moodFlat = new THREE.Color(0x2ad5a8);
+    const holdStripMat = new THREE.MeshBasicMaterial({ color: 0x27f2a4, transparent: true, opacity: 0.07, depthWrite: false });
+    const holdStrip = new THREE.Mesh(new THREE.PlaneGeometry(4.1, 520, 1, 130), holdStripMat);
+    holdStrip.rotation.x = -Math.PI / 2;
+    holdStrip.position.set(4.2, 0.025, -200);
+    scene.add(holdStrip);
+    const splitMat = new THREE.MeshBasicMaterial({ color: 0xd6e2f5, transparent: true, opacity: 0.55, depthWrite: false });
+    const split = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 520, 1, 130), splitMat);
+    split.rotation.x = -Math.PI / 2;
+    split.position.set(2.1, 0.03, -200);
+    scene.add(split);
+    const decalTex = (lines: string[], color: string, w: number, h: number) => {
+      const cv = document.createElement("canvas");
+      cv.width = w;
+      cv.height = h;
+      const c = cv.getContext("2d");
+      if (c) {
+        c.fillStyle = color;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        const size = Math.floor(h / (lines.length + 0.35));
+        c.font = `900 ${size}px "Arial Black", Arial, sans-serif`;
+        lines.forEach((ln, i) => c.fillText(ln, w / 2, (h / lines.length) * (i + 0.5), w * 0.94));
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    };
+    const cashMat = new THREE.MeshBasicMaterial({ map: decalTex(["CASH"], "#e6eefb", 512, 160), transparent: true, opacity: 0.5, depthWrite: false });
+    const holdMat = new THREE.MeshBasicMaterial({ map: decalTex(["HOLD", rideTicker()], "#5cf5b8", 256, 256), transparent: true, opacity: 0.55, depthWrite: false });
+    const DECAL_GAP = 84;
+    const decals: THREE.Mesh[] = [];
+    for (let i = 0; i < 6; i++) {
+      const cash = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 2.3, 1, 4), cashMat);
+      cash.rotation.x = -Math.PI / 2;
+      cash.position.set(-2.1, 0.035, -24 - i * DECAL_GAP);
+      const hold = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 3.7, 1, 6), holdMat);
+      hold.rotation.x = -Math.PI / 2;
+      hold.position.set(4.2, 0.035, -24 - i * DECAL_GAP);
+      scene.add(cash, hold);
+      decals.push(cash, hold);
     }
     // passing light poles · sleek brushed-metal streetlights (tapered post +
     // curved arm + glowing capsule head) · THE speed cue at velocity
@@ -1977,11 +2029,16 @@ export default function ThreeRide({
     let casCd = 15;
     let casOK = true;
 
-    const finishRun = () => {
-      if (gameOver) return;
-      gameOver = true;
-      sfx.runOver();
-      endRideRef.current(); // three crashes end the ride: sell, then the result
+    // a crash never ends the ride and never trades: it costs points and the combo
+    let dodges = 0;
+    let streak = 0;
+    let bestStreak = 0;
+    let spinT = 0;
+    const dodged = (n = 1) => {
+      dodges += n;
+      streak += n;
+      if (streak > bestStreak) bestStreak = streak;
+      if (streak > 0 && streak % 5 === 0) fbGameRef.current(`Dodge streak ${streak}`, `Combo x${combo.toFixed(1)}. Points keep climbing.`, "good");
     };
 
     // DRIVE AGAIN · reset the run without tearing down the scene
@@ -1990,6 +2047,9 @@ export default function ThreeRide({
       coinsGot = 0;
       combo3Done = false;
       wrecks = 0;
+      dodges = 0;
+      streak = 0;
+      bestStreak = 0;
       crashT = 0;
       dist = 0;
       goldCd = 40 + Math.random() * 50;
@@ -2085,12 +2145,14 @@ export default function ThreeRide({
     // stock ride: nothing pops over the road or the car · swaps land in the feed
     const doPop = (txt: string, color: string) => void [txt, color, popId, setPop];
 
-    // LANES ARE POSITIONS: 0 = SHORT, 1 = FLAT, 2 = LONG. Steering = trading.
-    const laneSide = (l: number) => l - 1;
+    /* TWO MEANINGS, THREE LANES. The right lane is HOLD (moving in buys one
+       buy size, staying keeps holding); the left two lanes are both CASH
+       (moving in sells everything). Two cash lanes leave room to dodge a red
+       car without trading; in HOLD you jump it, or take the hit, which only
+       costs points. */
+    const laneSide = (l: number) => (l === 2 ? 1 : 0);
     let laneChangeT = 0;
     let prevLane = 1;
-    const LANE_WORD = ["SELL · cash, no short", "FLAT · holding cash", "BUY · holding the stock"];
-    const LANE_COLOR = ["#6ab8ff", "#d8e4de", "#27f2a4"];
     /* the trade side follows the CAR, with hysteresis so a swerve that
        brushes a lane edge does not flicker a real position on and off */
     const laneFromX = (): number => {
@@ -2111,15 +2173,10 @@ export default function ThreeRide({
       prevLane = lane;
       lane = l;
       laneChangeT = performance.now();
-      setTargetRef?.current?.(laneSide(l)); // real trade intent (throttled by LiveTrader)
-      // narrate every move · the newbie always knows what their money is doing
-      const live = armedRef.current;
-      doPop(
-        l === 1
-          ? `→ ${LANE_WORD[1]}${live ? " · selling on Base…" : ""}`
-          : `→ ${LANE_WORD[l]}${live ? " · swapping on Base…" : ""}`,
-        LANE_COLOR[l]);
+      // only crossing between CASH and HOLD is a trade; weaving between the cash lanes is not
+      if (laneSide(l) !== laneSide(prevLane)) setTargetRef?.current?.(laneSide(l));
     };
+    steerRef.current = setLane;
 
     /**
      * Traffic embodies the market: with buyers pushing (flow>0), red hazards
@@ -2128,10 +2185,13 @@ export default function ThreeRide({
      * positioned with flow = the safe-volume trade.
      */
     const spawnRival = (flow: number) => {
-      // FLAT (center) is the sanctuary · traffic only occupies position lanes.
-      // Neutral flow = coin-flip sides; strong flow biases hazards against it.
-      const withLane = flow > 0.1 ? 2 : flow < -0.1 ? 0 : Math.random() < 0.5 ? 2 : 0;
-      const againstLane = 2 - withLane;
+      // red cars come down every lane, never two cash lanes at once, so a
+      // rider in cash can always weave; buyers in the pool send green cars to
+      // HOLD, sellers send red ones there
+      const withLane = flow > 0.1 ? 2 : flow < -0.1 ? (Math.random() < 0.5 ? 0 : 1) : Math.floor(Math.random() * 3);
+      const busyCash = rivals.filter((r) => r.hostile && r.group.position.z < -260 && r.lane < 2).map((r) => r.lane);
+      const freeCash = [0, 1].filter((x) => !busyCash.includes(x));
+      const againstLane = withLane === 2 ? (freeCash.length ? freeCash[Math.floor(Math.random() * freeCash.length)] : 2) : 2;
       const hostile = Math.random() < 0.28 + Math.min(0.5, Math.abs(flow) * 0.6);
       const r = Math.random();
       const l = hostile
@@ -2717,24 +2777,16 @@ export default function ThreeRide({
       jumpCd = 1.6;
       sfx.dodge();
     };
+    jumpRef.current = doJump;
     let lastLever = 1; // last clip-multiplier pushed to the trader
-    // PAUSE = safe-flat + freeze: closing the real position first means walking
-    // away mid-ride can never leave money on the road.
+    /* PAUSE freezes the picture, not the money. Sells happen only by lane,
+       take profit, stop, max loss, the timer or Exit: a paused ride keeps its
+       position and its rails keep watching the price. */
     const togglePause = () => {
       if (gameOver) return;
       pausedRef.current = !pausedRef.current;
       setPaused(pausedRef.current);
-      if (pausedRef.current) {
-        throttle = 0;
-        setLane(1); // center = flat intent
-        /* PASSENGER IS THE ENGINE, THE GAME IS A SKIN. A pause — including
-           the auto-pause when the tab is hidden — used to flatten the real
-           position at TAKER cost, and the grid then re-opened it: every
-           alt-tab to check the venue cost a crossing. The rider's fill log
-           showed exactly that pattern (a taker close every 10–20s). The
-           autopilot keeps working while the picture is paused. */
-        if (modeRef.current !== "passenger") flattenRef?.current?.(); // and the real position closes NOW
-      }
+      if (pausedRef.current) throttle = 0;
     };
     togglePauseRef.current = togglePause;
     // walking away IS a pause · a hidden tab suspends the frame loop, and a
@@ -2937,7 +2989,22 @@ export default function ThreeRide({
       const passengerMode = modeRef.current === "passenger";
       const cruiseMode = modeRef.current === "cruise" || passengerMode;
       if (passengerMode && lane !== 1) setLane(1); // autopilot keeps you centered
-      const ceil = cruiseMode ? 74 : 120;
+      /* THE ROAD FEELS THE MONEY. While the held stock rises the rails and
+         the HOLD lane glow green and the car finds a little extra speed; as
+         it falls toward the stop they turn red. Smooth, never flashing. */
+      const md = moodRef.current;
+      const boost = md.tone === "up" ? md.strength : 0;
+      {
+        const want = md.tone === "up" ? moodUp : md.tone === "down" ? moodDown : moodFlat;
+        railMat.emissive.lerp(want, Math.min(1, dt * 1.5));
+        const wantI = md.tone === "flat" ? 0.9 : 0.9 + md.strength * 1.1;
+        railMat.emissiveIntensity += (wantI - railMat.emissiveIntensity) * Math.min(1, dt * 1.5);
+        holdStripMat.color.lerp(md.tone === "down" ? moodDown : moodUp, Math.min(1, dt * 1.5));
+        const wantO = md.tone === "flat" ? 0.07 : 0.1 + md.strength * 0.16;
+        holdStripMat.opacity += (wantO - holdStripMat.opacity) * Math.min(1, dt * 1.5);
+      }
+      const ceil = (cruiseMode ? 74 : 120) + boost * 14;
+      if (boost > 0 && throttle >= 0) speed += boost * 6 * dt;
       speed += dt * 0.5 + Math.abs(flow) * dt * (cruiseMode ? 1.4 : 3);
       speed += throttle * (cruiseMode ? 8 : 28) * dt;
       if (throttle < 0) speed -= (cruiseMode ? 18 : 34) * dt; // brake bites
@@ -2957,7 +3024,7 @@ export default function ThreeRide({
       }
       // volume only accrues while POSITIONED (long/short lane) · flat earns
       // nothing, exactly like the real thing. Speed still builds while flat.
-      if (lane !== 1 && !gameOver) score += speed * dt * 0.35;
+      if (!gameOver) score += speed * dt * (lane === 2 ? 0.35 : 0.15);
 
       // buzz: narrate real market surges as they cross thresholds
       if (prevFlow < 0.5 && flow >= 0.5) {
@@ -3018,6 +3085,11 @@ export default function ThreeRide({
 
       // world scroll
       roadTex.offset.y -= (speed * dt) / 13;
+      // the painted lane words sweep past with the road
+      for (const d of decals) {
+        d.position.z += speed * dt;
+        if (d.position.z > 12) d.position.z -= 6 * DECAL_GAP;
+      }
       // light poles sweep past · recycled far ahead
       for (const p of poles) {
         p.position.z += speed * dt;
@@ -3230,6 +3302,7 @@ export default function ThreeRide({
         // the road-edge rails were hardcoded to Hyperliquid's teal regardless
         // of world · every venue now gets its own glow (ember/teal/violet)
         railMat.emissive.setHex(W.rail);
+        moodFlat.setHex(W.rail); // the calm colour the mood returns to
         rockMat.color.setHex(W.rock); // roadside hills take the world's stone
         volcanoGroup.visible = effWorld === "hotstuff";
         hyperGroup.visible = effWorld === "hyperliquid";
@@ -3324,7 +3397,11 @@ export default function ThreeRide({
       const targetRoll = -latN * (0.26 + Math.min(0.1, speed / 900));
       player.rotation.z += (targetRoll - player.rotation.z) * Math.min(1, dt * 10);
       const heading = Math.atan2(carVx, Math.max(20, speed));
-      player.rotation.y += (-heading * 2.2 - player.rotation.y) * Math.min(1, dt * 9);
+      if (spinT > 0) {
+        // a brief spin, then straight on in the same lane
+        spinT -= dt;
+        player.rotation.y = -heading * 2.2 + (1 - Math.max(0, spinT) / 0.9) * Math.PI * 2;
+      } else player.rotation.y += (-heading * 2.2 - player.rotation.y) * Math.min(1, dt * 9);
       player.position.y = airborne
         ? Math.sin(jumpPhase * Math.PI) * 2.6 // the hop arc
         : Math.sin(t / 90) * 0.02;
@@ -3371,7 +3448,8 @@ export default function ThreeRide({
             score += gain;
             bumpCombo(0.5);
             sfx.coin();
-            doPop(`🦘 JUMPED IT +$${gain}`, "#ffd24a");
+            dodged();
+            if (streak % 5 !== 0) fbGameRef.current(`Jumped it +${gain}`, undefined, "good");
           } else if (rv.lane === lane) {
             rv.scored = true;
             if (rv.hostile && modeRef.current === "passenger") {
@@ -3382,18 +3460,17 @@ export default function ThreeRide({
               nearMisses++;
               doPop("🛋 AUTOPILOT DODGED IT", "#9dbbff");
             } else if (rv.hostile) {
+              // a crash is the game's, never the money's: points and combo only
               crashT = 1.1;
+              spinT = 0.9;
               wrecks++;
               combo = 1; // the chain breaks
+              streak = 0;
               score = Math.max(0, score - 120);
               sfx.crash();
-              doPop(
-                wrecks >= 3 ? "💥 WRECKED · RUN OVER" : `💥 CRASHED · SPUN OUT (${wrecks}/3)`,
-                "#ff4d5e");
-              setLane(1); // a crash closes the real position · the safety reflex
-              flattenRef?.current?.();
+              crashRef?.current?.();
+              fbGameRef.current("Hit a red car: -120 points", "Combo reset. No trade: your position did not change.", "bad");
               if (navigator.vibrate) navigator.vibrate(80);
-              if (wrecks >= 3) finishRun();
             } else {
               const gain = Math.round(80 * combo);
               score += gain;
@@ -3423,14 +3500,15 @@ export default function ThreeRide({
             slowT = 0.5;
             sfx.dodge();
             sfx.coin();
-            doPop(`⚡ NEAR MISS +$${gain}`, "#ffd24a");
+            dodged();
+            if (streak % 5 !== 0) fbGameRef.current(`Near miss +${gain}`, undefined, "good");
             if (navigator.vibrate) navigator.vibrate(30);
           } else if (rv.lane === prevLane && sinceSwitch < 2200) {
             const gain = Math.round(40 * combo);
             score += gain;
             bumpCombo(0.25);
             sfx.dodge();
-            doPop(`✓ DODGED · loss avoided +$${gain}`, "#d8e4de");
+            dodged();
           }
         }
         if (rv.group.position.z > 24) {
@@ -3588,7 +3666,6 @@ export default function ThreeRide({
       // it rides alongside you while the first-ride card is open, then races
       if (!gameOver) {
         mghost = advanceGhost(mghost, dt, rideRef.current?.mid || feed.mid);
-        if (tutRef.current) mghost = { ...mghost, km: dist };
         ghostRef.current = { g: mghost, km: dist };
         const gd = mghost.km - dist; // km · positive = the market car leads
         ghostDeltaM = Math.round(gd * 1000);
@@ -3628,7 +3705,7 @@ export default function ThreeRide({
         }
       }
       // mission: continuous hold in one POSITIONED lane (center doesn't count)
-      if (lane !== 1 && lane === lastHoldLane) laneHoldT += dt;
+      if (lane === 2 && lane === lastHoldLane) laneHoldT += dt;
       else {
         laneHoldT = 0;
         lastHoldLane = lane;
@@ -3695,23 +3772,16 @@ export default function ThreeRide({
           combo: Math.round(combo * 10) / 10,
           thr: throttle,
           ghost: ghostDeltaM,
+          dodges,
+          streak,
+          bestStreak,
         });
         const r = realRef?.current;
         if (r) {
           setReal(r);
           // receipt for every REAL fill, in-world · trades are never invisible
-          if (r.last && r.last !== lastFillSeen) {
-            lastFillSeen = r.last;
-            sfx.fill();
-            doPop(`● ${r.last}`, r.last.startsWith("sold") ? "#6ab8ff" : "#27f2a4");
-            // your own exchange events belong in the feed, not just a pop, // the lower-left log now narrates YOUR trades alongside the world
-            // the learning feed names the fill with its price and the rails
-          }
-          // wins celebrated individually · even while the total is red
-          if (r.pnl - lastPnlSeen > 0.01) {
-            doPop(`💚 +$${(r.pnl - lastPnlSeen).toFixed(2)} captured`, "#27f2a4");
-            sfx.coin();
-          }
+          // landed trades are announced by the message slot (useRideFeedback)
+          lastFillSeen = r.last;
           lastPnlSeen = r.pnl;
           // club crossing: career volume ticks over a milestone MID-RIDE · the
           // flywheel's celebrated moment (play → volume → club → play more)
@@ -3770,19 +3840,12 @@ export default function ThreeRide({
             stopPct={ride?.stopPct ?? 0}
             mid={ride?.mid ?? 0}
             real={real}
-            sim={{ score: hud.score, coins: hud.coins, wrecks: hud.wrecks, km: hud.km }}
+            sim={{ score: hud.score, coins: hud.coins, wrecks: hud.wrecks, km: hud.km, dodges: hud.dodges, bestStreak: hud.bestStreak }}
             ghostM={hud.ghost}
             challenge={challenge}
             qa={!!ride?.qa}
             account={ride?.account ?? null}
           />
-        </div>
-        <div className="ml-[52px] flex gap-1.5 tracking-widest min-[640px]:ml-0">
-          {[0, 1, 2].map((i) => (
-            <span key={i} className={`inline-flex ${i < hud.wrecks ? "text-blood opacity-100" : "text-flat opacity-30"}`}>
-              <GameIcon name="crash" size={12} />
-            </span>
-          ))}
         </div>
         {/* the stock feed · only the ridden stock's real numbers and your own swaps */}
         <div className="ml-[52px] flex max-w-[calc(100vw-80px)] flex-col gap-1 min-[640px]:ml-0 min-[640px]:max-w-[340px]" data-testid="stock-feed">
@@ -3797,7 +3860,7 @@ export default function ThreeRide({
           ))}
         </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5 sm:mt-9">
+        <div className="mt-12 flex shrink-0 flex-col items-end gap-1.5 sm:mt-9">
           {armed && !ride?.qa ? (
             <DisarmPill onStop={exitAndRecord} />
           ) : ride?.qa ? (
@@ -3844,6 +3907,11 @@ export default function ThreeRide({
               COMBO ×{hud.combo.toFixed(1)}
             </span>
           )}
+          {hud.streak >= 2 && (
+            <span className="rounded-sm bg-ink/80 px-2 py-0.5 text-[12px] font-extrabold tabular-nums text-bone" data-testid="dodge-streak">
+              Dodge streak {hud.streak}
+            </span>
+          )}
         </div>
       </div>
       {/* throttle feedback · you can FEEL acceleration even muted/blocked */}
@@ -3873,75 +3941,54 @@ export default function ThreeRide({
           </span>
         </div>
       )}
-      {/* 🎯 ENGINE STATUS · the always-on proof of what's armed and what the
-          machine is doing right now ("I rode ANTHROPIC and couldn't tell if it
-          selected the right asset or why volume hasn't kicked in") */}
-      {armed && engineStatus && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[104px] flex justify-center">
-          <div className="max-w-[92vw] rounded-xl border border-chart/40 bg-ink/85 px-3.5 py-1.5 text-center backdrop-blur-md">
-            <span className="text-[12.5px] font-extrabold text-chart">{engineStatus.head}</span>
-            <span className="ml-2 text-[12px] font-bold text-bone">{engineStatus.line}</span>
+      {/* THE MONEY ON THE ROAD · edges glow with the held stock, one message
+          at a time up top, and always on at the bottom: the position card,
+          CASH | HOLD, Jump and Sell now. Nothing sits over the car. */}
+      <MoodEdges fb={fb} active={!over && !!ride?.state && ride.state.size > 0} />
+      {!over && !paused && <MessageSlot fb={fb} />}
+      {!over && !paused && <MomentCard fb={fb} />}
+      {!over && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center px-3 pb-[max(10px,env(safe-area-inset-bottom))]" data-testid="ride-bottom">
+          <div className="flex w-full max-w-[560px] flex-col gap-1.5">
+            {!paused && <CoachTip fb={fb} />}
+            <PositionCard fb={fb} state={ride?.state ?? null} takePct={ride?.takePct ?? 0} stopPct={ride?.stopPct ?? 0} />
+            <LaneBar ticker={rideTicker()} carHold={hud.lane === 2} holding={!!ride?.state && ride.state.size > 0} passenger={mode === "passenger"} />
+            <div className="flex items-center gap-1.5">
+              {mode !== "passenger" && (
+                <button
+                  onClick={() => jumpRef.current?.()}
+                  className="gp-btn display pointer-events-auto border-2 border-amber/70 bg-ink/85 px-4 py-2 text-[12px] font-black uppercase tracking-wide text-amber sm:hidden"
+                  data-testid="jump-btn"
+                >
+                  Jump
+                </button>
+              )}
+              {mode !== "passenger" && !!ride?.state && ride.state.size > 0 && (
+                <button
+                  onClick={() => {
+                    steerRef.current?.(1);
+                    setTargetRef?.current?.(0);
+                  }}
+                  className="gp-btn display pointer-events-auto border-2 border-[#d6e2f5] bg-ink/85 px-4 py-2 text-[12px] font-black uppercase tracking-wide text-bone"
+                  data-testid="sell-now"
+                >
+                  Sell now
+                </button>
+              )}
+              <span className="min-w-0 flex-1 text-center text-[11.5px] leading-tight text-flat">
+                {mode === "passenger" ? (
+                  "Autopilot drives and trades. Exit sells and ends the ride."
+                ) : (
+                  <>
+                    <span className="sm:hidden">Tap left or right to change lanes. Hold for speed.</span>
+                    <span className="hidden sm:inline">Arrow keys steer · Space jumps a red car · Up and down for speed · P pauses</span>
+                  </>
+                )}
+              </span>
+            </div>
           </div>
         </div>
       )}
-      {/* lane = position readout · Livery v2 instrument pills. SHORT stays SKY
-          (not the blueprint's red): in this world red already means DANGER, lava, crashes, "dodge red", and safety language outranks the livery. */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-14 flex justify-center gap-2.5">
-        {(["SELL", mode === "passenger" ? "AUTOPILOT" : "FLAT", "BUY"] as const).map((label, i) => (
-          <span
-            key={label}
-            className={`w-24 rounded-xl border py-2 text-center text-[12.5px] font-extrabold uppercase tracking-[0.04em] backdrop-blur-sm transition ${
-              hud.lane === i
-                ? i === 0
-                  ? "border-sky bg-sky/25 text-sky shadow-[0_0_26px_rgba(106,184,255,.35)]"
-                  : i === 2
-                    ? "border-chart bg-chart/25 text-chart shadow-[0_0_26px_rgba(39,242,164,.35)]"
-                    : mode === "passenger"
-                      ? "border-lav bg-lav/25 text-lav shadow-[0_0_26px_rgba(157,187,255,.35)]"
-                      : "border-bone/40 bg-ink/60 text-bone"
-                : "border-hairline bg-ink/45 text-flat"
-            }`}
-          >
-            {label}
-          </span>
-        ))}
-      </div>
-      {pop && (
-        <div
-          key={pop.id}
-          className="pointer-events-none absolute inset-x-0 top-[30%] flex justify-center px-5"
-        >
-          <span
-            className="max-w-[92vw] animate-[rtn-pop_0.9s_ease-out_forwards] whitespace-normal text-center text-xl font-extrabold leading-tight"
-            style={{ color: pop.color, textShadow: "0 2px 12px rgba(0,0,0,.8)" }}
-          >
-            {pop.txt}
-          </span>
-        </div>
-      )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-6 text-center text-[12px] text-flat">
-        {mode === "passenger" ? (
-          <span>
-            <span className="text-amber">PASSENGER MODE</span> · autopilot steers ·{" "}
-            <span className="text-bone">P pause</span> · you still confirm swaps
-          </span>
-        ) : (
-          <>
-            <span className="sm:hidden">
-              tap sides = steer · <span className="text-bone">hold = gas/brake</span> ·{" "}
-              <span className="text-amber">2nd finger = jump</span> · ride{" "}
-              <span className="text-chart">green</span>, dodge <span className="text-blood">red</span>
-            </span>
-            <span className="hidden sm:inline">
-              ◀▶ steer · <span className="text-bone">▲▼ throttle</span> ·{" "}
-              <span className="text-amber">SPACE jump</span> ·{" "}
-              <span className="text-bone">P pause</span> · ride the{" "}
-              <span className="text-chart">green</span>, dodge{" "}
-              <span className="text-blood">red</span>, crash = back to flat
-            </span>
-          </>
-        )}
-      </div>
       {/* ⚡ signal flash · the actionable market moments, center stage */}
       {/* 📺 SPECTATOR SCOREBOARD · the numbers a viewer needs to follow the
              run, sized for a stream: real volume farmed, session net, combo
@@ -4015,7 +4062,7 @@ export default function ThreeRide({
           </div>
         </div>
       )}
-      <div className="absolute bottom-32 right-3 z-10 flex gap-2 sm:bottom-auto sm:right-4 sm:top-[max(12px,env(safe-area-inset-top))]">
+      <div className="absolute right-3 top-[max(12px,env(safe-area-inset-top))] z-10 flex gap-2 sm:right-4">
         {/* collapsed by default on phones so the HUD stats stay visible */}
         <button
           onClick={() => setHubOpen(true)}
@@ -4036,7 +4083,7 @@ export default function ThreeRide({
         <div
           className={`${
             menuOpen
-              ? "absolute bottom-10 right-0 flex w-44 flex-col gap-1 rounded-xl border border-hairline bg-ink/95 p-1.5 shadow-2xl backdrop-blur-md sm:bottom-auto sm:top-10"
+              ? "absolute right-0 top-10 flex w-44 flex-col gap-1 rounded-xl border border-hairline bg-ink/95 p-1.5 shadow-2xl backdrop-blur-md"
               : "hidden"
           } sm:static sm:flex sm:w-auto sm:flex-row sm:gap-2 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none`}
         >
@@ -4078,9 +4125,9 @@ export default function ThreeRide({
         <button
           onClick={() => togglePauseRef.current?.()}
           className="gp-btn display flex w-full items-center gap-2 px-2.5 py-2 text-left text-[11px] font-bold uppercase tracking-wide text-bone hover:bg-ink sm:w-auto sm:border-2 sm:border-steel sm:bg-ink/80 sm:px-3 sm:py-1.5"
-          title="pause · asks to sell what this ride holds"
+          title="pause the picture · your position and its rails keep running"
         >
-          <GameIcon name="pause" /> <span className="sm:hidden">pause (safe)</span>
+          <GameIcon name="pause" /> <span className="sm:hidden">pause</span>
         </button>
         <a
           href="/about"
@@ -4126,27 +4173,28 @@ export default function ThreeRide({
         </button>
       </div>
       {hubOpen && <RiderHub onClose={() => setHubOpen(false)} />}
-      {/* PAUSED · world frozen, real position already closed */}
+      {/* PAUSED · the picture frozen; the money keeps its position and rails */}
       {paused && !over && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/80 p-5 backdrop-blur-sm">
           <div className="w-full max-w-[340px] rounded-2xl border border-hairline bg-ink-soft p-6 text-center shadow-2xl shadow-black/50">
             <div className="display flex items-center justify-center gap-2 text-2xl font-extrabold text-bone"><GameIcon name="pause" /> PAUSED</div>
-            <p className="mt-2 text-[12px] leading-snug text-flat">
-              your real position was <span className="text-chart">closed for safety</span> · nothing
-              is at risk while you&apos;re away. resume and pick a lane to re-enter.
+            <p className="mt-2 text-[13px] leading-snug text-flat">
+              {ride?.state && ride.state.size > 0
+                ? `You still hold ${rideTicker()}. Take profit, stop, max loss and the timer keep watching the price while you are paused. Exit sells and ends the ride.`
+                : "You are in cash. The ride timer keeps running. Resume to steer, or exit to end the ride."}
             </p>
             <div className="mt-4 flex gap-2">
               <button
                 onClick={() => togglePauseRef.current?.()}
                 className="flex-1 rounded-lg bg-chart py-3 text-[13px] font-extrabold tracking-[0.08em] text-ink"
               >
-                ▶ RESUME
+                RESUME
               </button>
               <button
                 onClick={exitAndRecord}
                 className="rounded-lg border border-hairline px-4 text-[13px] font-bold text-bone"
               >
-                ✕ EXIT
+                EXIT
               </button>
             </div>
           </div>
@@ -4177,71 +4225,10 @@ export default function ThreeRide({
           dareBonus={dareBonus}
           qa={!!ride?.qa}
           close={ride?.close ?? null}
+          budget={ride?.account ?? null}
           onRideAgain={() => (ride ? ride.onRideAgain() : onExit())}
           onDone={onExit}
         />
-      )}
-      {/* first-drive tutorial · the ONE idea: your lane is your position */}
-      {tut && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/85 p-5 backdrop-blur-sm">
-          <div className="w-full max-w-[400px] rounded-xl border border-hairline bg-ink-soft p-5 text-center">
-            {challenge && (
-              <div className="mb-2 rounded-md border border-sky bg-sky/10 px-3 py-1.5 text-[12.5px] font-bold text-sky" data-testid="tut-challenge">
-                Beat {challenge.name}&apos;s {challenge.pts.toLocaleString("en-US")} Cup points on {ticker(challenge.stock)}.
-              </div>
-            )}
-            <div className="text-lg font-extrabold text-bone">Your lane is your trade.</div>
-            <div className="mt-1 text-[11.5px] leading-snug text-flat">
-              Right lane holds the stock. Centre and left hold cash: spot only, no short. Every swap goes through with no popups, within
-              your ride budget, and exit sells what the ride bought.
-            </div>
-            <div className="mx-auto mt-3 flex justify-center gap-2">
-              <span className="w-24 rounded-md border border-sky bg-sky/20 py-2 text-[12px] font-bold text-sky">
-                ◀ SELL
-                <div className="text-[10.5px] font-normal opacity-80">back to USDC</div>
-              </span>
-              <span className="w-24 rounded-md border border-bone/40 bg-ink py-2 text-[12px] font-bold text-bone">
-                FLAT
-                <div className="text-[10.5px] font-normal opacity-80">holds no stock</div>
-              </span>
-              <span className="w-24 rounded-md border border-chart bg-chart/20 py-2 text-[12px] font-bold text-chart">
-                BUY ▶
-                <div className="text-[10.5px] font-normal opacity-80">holds the stock</div>
-              </span>
-            </div>
-            <ul className="mx-auto mt-4 max-w-[320px] space-y-1.5 text-left text-[12px] leading-snug text-flat">
-              <li>
-                <b className="text-bone">Two gates</b> appear once you buy: green is your take profit, red is your stop. They move with the real price.
-              </li>
-              <li>
-                <b className="text-bone">The blue ghost</b> is the market car. It follows the stock&apos;s real price. Stay ahead of it.
-              </li>
-              <li>
-                <b className="text-blood">Red trucks</b> = sellers pushing. Steer out of their lane.
-              </li>
-              <li>
-                <b className="text-chart">Green cars & coins</b> gather where the market is
-                pushing. Drive with them for ride score.
-              </li>
-              <li>
-                Crash? You spin out to <b className="text-bone">FLAT</b> and the ride sells what it holds.
-              </li>
-            </ul>
-            <button
-              onClick={() => {
-                localStorage.setItem("rtn-3d-tut", "1");
-                setTut(false);
-              }}
-              className="mt-4 w-full rounded-lg bg-[#0052FF] py-3 text-[13px] font-extrabold tracking-[0.08em] text-white"
-            >
-              GOT IT · DRIVE →
-            </button>
-            {/* the card covers the game's own exit · leaving must never need a lap first */}
-            <button onClick={onExit} className="mt-2 w-full rounded-lg border border-hairline py-2 text-[12px] font-bold text-flat hover:text-bone">
-              not now · leave
-            </button>
-          </div>
-        </div>
       )}
     </div>
   );
