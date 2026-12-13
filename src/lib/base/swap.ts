@@ -49,7 +49,7 @@ export async function priceGap(q: Quote, req: QuoteReq): Promise<number> {
   return buy ? px / pool.mid - 1 : 1 - px / pool.mid;
 }
 
-async function priceCheck(q: Quote, req: QuoteReq) {
+export async function priceCheck(q: Quote, req: QuoteReq) {
   const gap = await priceGap(q, req);
   if (!(gap <= MAX_PRICE_GAP)) throw new Error(`Quote refused: ${(gap * 100).toFixed(1)}% worse than the pool price. Nothing was sent.`);
 }
@@ -168,22 +168,36 @@ export async function swapFromRideAccount(side: "buy" | "sell", stock: Stock, am
   calls.push({ to: t.to as Address, data: t.data as Hex, value: BigInt(0) });
   const swapIndex = calls.length - 1;
 
-  // 1 · the whole batch, as the ride account, before anything is sent: each
-  // call's result and gas used. A refusal names the call's own reason.
+  const { hash, receipt } = await runRideBatch(sub, calls, { swapIndex, routerGas: parseGas(t.gasLimit) });
+  return { ...readResult(receipt, hash, stock, [sub, g.owner], quote), pulled };
+}
+
+/**
+ * One batch from the ride account, with every check a ride swap has:
+ *   1  simulate the whole batch as the ride account; a refusal names the call's own reason
+ *   2  give every call its own gas limit (a pool hook may hold gas in reserve: gas.ts)
+ *   3  check the ride account holds the ETH prefund (without a paymaster)
+ *   4  re-run it exactly as the EntryPoint will, with only that gas
+ *   5  send with no popup, wait for the receipt, and read the batch's own result
+ * Used by ride swaps and by the experimental modes (Range Rider's open,
+ * recenter and close). `what` names the move in a refusal.
+ */
+export async function runRideBatch(
+  sub: Address,
+  calls: Call[],
+  { swapIndex = -1, routerGas = null, what = "This swap" }: { swapIndex?: number; routerGas?: bigint | null; what?: string } = {},
+): Promise<{ hash: Hex; receipt: TransactionReceipt }> {
   let used: bigint[];
   try {
     const sim = await publicClient.simulateCalls({ account: sub, calls: calls.map((c) => ({ to: c.to, data: c.data, value: c.value ?? BigInt(0) })) });
     const bad = sim.results.find((r) => r.status !== "success");
-    if (bad) throw wouldFail(decodeRevert((bad as { data?: Hex }).data));
+    if (bad) throw wouldFail(decodeRevert((bad as { data?: Hex }).data), what);
     used = sim.results.map((r) => r.gasUsed ?? BigInt(0));
   } catch (e) {
     if (e instanceof WouldFail) throw e;
-    throw new Error("This swap would fail on chain right now (budget, price move, or a token restriction). Nothing was sent.");
+    throw new Error(`${what} would fail on chain right now (budget, price move, or a token restriction). Nothing was sent.`);
   }
-
-  // 2 · gas: every call carries its own limit, so a pool hook that holds gas
-  // in reserve (Slipstream's "IG") gets it. See gas.ts.
-  const limits = batchGasPlan(used, swapIndex, parseGas(t.gasLimit));
+  const limits = batchGasPlan(used, swapIndex, routerGas);
   calls.forEach((c, i) => (c.gas = limits[i]));
   const callGas = sumGas(limits);
   if (!PAYMASTER_URL) {
@@ -191,23 +205,18 @@ export async function swapFromRideAccount(side: "buy" | "sell", stock: Stock, am
     // the bundler bids above the RPC's own estimate (the failed op: 9.2M wei/gas against a 6M wei/gas price)
     if (fees?.maxFeePerGas && eth < prefundWei(callGas, (fees.maxFeePerGas * BigInt(3)) / BigInt(2))) throw new Error("Not enough ETH for network fees in your ride account. Nothing was sent.");
   }
-
-  // 3 · the batch exactly as the EntryPoint will run it, with only that gas.
-  // This is what would have caught "IG" before sending.
-  await preflightWithGas(sub, calls, callGas);
-
+  await preflightWithGas(sub, calls, callGas, what);
   const hash = await sendRideCalls(sub, calls); // throws OnchainRevert, decoded, if the batch reverts
   const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
-  if (receipt.status !== "success") throw new Error(`The swap reverted on chain. Only the network fee was spent. tx ${hash}`);
-  // the pull is the rider moving their own USDC (Base Account to ride account): it nets out
-  return { ...readResult(receipt, hash, stock, [sub, g.owner], quote), pulled };
+  if (receipt.status !== "success") throw new Error(`The batch reverted on chain. Only the network fee was spent. tx ${hash}`);
+  return { hash, receipt };
 }
 
 /** A pre-send refusal with the call's decoded reason. */
 class WouldFail extends Error {}
-function wouldFail(d: DecodedRevert): WouldFail {
+function wouldFail(d: DecodedRevert, what = "This swap"): WouldFail {
   const e = explainRevert(d);
-  return new WouldFail(revertMessage(d, { ...e, line: e.line.replace(NOTHING_MOVED, "Nothing was sent.") }, null, "This swap would fail on chain right now"));
+  return new WouldFail(revertMessage(d, { ...e, line: e.line.replace(NOTHING_MOVED, "Nothing was sent.") }, null, `${what} would fail on chain right now`));
 }
 
 const SMART_WALLET = parseAbi(["function executeBatch((address target, uint256 value, bytes data)[] calls)"]);
@@ -229,7 +238,7 @@ function revertData(e: unknown): Hex | null {
  * called by EntryPoint v0.6) with exactly the call gas it will get. Skipped
  * when the ride account is not deployed yet (its first batch deploys it).
  */
-async function preflightWithGas(sub: Address, calls: Call[], callGas: bigint) {
+async function preflightWithGas(sub: Address, calls: Call[], callGas: bigint, what = "This swap") {
   const code = await publicClient.getCode({ address: sub }).catch(() => null);
   if (!code || code === "0x") return;
   const data = encodeFunctionData({
@@ -242,6 +251,6 @@ async function preflightWithGas(sub: Address, calls: Call[], callGas: bigint) {
   } catch (e) {
     const raw = revertData(e);
     if (raw == null) return; // the node could not run it (not a revert): the send's own checks still apply
-    throw wouldFail(decodeRevert(raw));
+    throw wouldFail(decodeRevert(raw), what);
   }
 }

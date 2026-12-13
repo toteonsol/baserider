@@ -75,7 +75,7 @@ export function whyNot(error: string | null | undefined): Why {
   const e = String(error ?? "").trim();
   const bits = revertBits(e);
   // a decoded on-chain reason (src/lib/base/revert.ts): its plain line is already written for the rider
-  const m = /(Reverted on chain|This swap would fail on chain right now): (.*?)\s*\(on-chain reason:/i.exec(e);
+  const m = /(Reverted on chain|[A-Z][A-Za-z ]*? would fail on chain right now): (.*?)\s*\(on-chain reason:/i.exec(e);
   if (m) {
     const sent = /^reverted/i.test(m[1]);
     const hit = RULES.find(([re, c]) => (c === "gas" || c === "budget" || c === "approval-ended" || c === "price") && re.test(m[2]));
