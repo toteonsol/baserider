@@ -411,15 +411,19 @@ export class PaperExecutor implements Executor {
       if (spend < this.floorUsd) return { ok: false, error: `Ride budget used up: $${this.cashUsd.toFixed(2)} left, under the $${this.floorUsd} floor.` };
       this.cashUsd -= spend;
     }
-    const size = spend / mid;
+    // the fee comes out of what is bought, as on a real swap
+    const fee = (spend * this.takerBps) / 1e4;
+    const size = (spend - fee) / mid;
     this.pos = side * size;
-    return { ok: true, px: mid, size, usd: spend, fee: (spend * this.takerBps) / 1e4 };
+    return { ok: true, px: mid, size, usd: spend, fee };
   }
   async close(mid: number): Promise<ExecResult> {
     const size = Math.abs(this.pos);
     this.pos = 0;
-    const usd = size * mid;
+    const gross = size * mid;
+    const fee = (gross * this.takerBps) / 1e4;
+    const usd = gross - fee;
     if (this.cashUsd != null) this.cashUsd += usd;
-    return { ok: true, px: mid, size, usd, fee: (usd * this.takerBps) / 1e4 };
+    return { ok: true, px: mid, size, usd, fee };
   }
 }

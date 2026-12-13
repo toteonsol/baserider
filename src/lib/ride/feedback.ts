@@ -63,6 +63,18 @@ export function positionView(s: RideState | null, mid: number, o: { ticker: stri
   return { kind: "cash", head: "In cash", sub: budget, pnlUsd: null, pnlPct: null };
 }
 
+/** A sell's P/L after costs: its price P/L less its own fee and the fee of the buy it closed. */
+export function sellNet(fills: Fill[], i: number): number {
+  const f = fills[i];
+  let buyFee = 0;
+  for (let k = i - 1; k >= 0; k--)
+    if (fills[k].action !== "close") {
+      buyFee = fills[k].fee;
+      break;
+    }
+  return (f.pnl ?? 0) - f.fee - buyFee;
+}
+
 /* ── WHAT JUST HAPPENED ────────────────────────────────────────────────── */
 export type RideEvent =
   | { kind: "pending"; side: "buy" | "sell" }
@@ -74,10 +86,11 @@ export type RideEvent =
 export function rideEvents(prev: RideState | null, next: RideState): RideEvent[] {
   const out: RideEvent[] = [];
   const seen = prev?.fills.length ?? 0;
-  for (const f of next.fills.slice(seen)) {
-    if (f.action === "close") out.push({ kind: "sold", usd: f.notional, pnl: f.pnl ?? 0, reason: f.reason, tx: f.txid });
+  next.fills.forEach((f, i) => {
+    if (i < seen) return;
+    if (f.action === "close") out.push({ kind: "sold", usd: f.notional, pnl: sellNet(next.fills, i), reason: f.reason, tx: f.txid });
     else out.push({ kind: "bought", usd: f.notional, px: f.px, tx: f.txid });
-  }
+  });
   if (next.pending && next.pending !== prev?.pending) out.push({ kind: "pending", side: next.pending });
   if (next.lastBlock && next.lastBlock.at !== prev?.lastBlock?.at) out.push({ kind: "blocked", block: next.lastBlock, holding: next.size > 0 });
   return out;
@@ -88,7 +101,8 @@ export function tradeLine(e: RideEvent, ticker: string): string {
   if (e.kind === "bought") return `Bought ${money(e.usd)} ${ticker}`;
   if (e.kind === "sold") {
     const lead = e.reason === "take" ? "Take profit: sold" : e.reason === "stop" ? "Stopped out: sold" : e.reason === "loss-limit" ? "Max loss: sold" : "Sold";
-    return `${lead} for ${money(e.usd)} (${money(e.pnl, true)})`;
+    const zero = Math.abs(e.pnl) < 0.0005;
+    return `${lead} for ${money(e.usd)} (${zero ? "even" : money(e.pnl, true)})`;
   }
   if (e.kind === "pending") return e.side === "buy" ? `Buying ${ticker}...` : `Selling ${ticker}...`;
   return e.block.title;
@@ -195,14 +209,14 @@ export function fillWhy(f: Fill): string {
 }
 
 export function timeline(fills: Fill[], startedAt: number, ticker: string): TimelineRow[] {
-  return fills.map((f) => {
+  return fills.map((f, i) => {
     const sell = f.action === "close";
     return {
       at: clock(f.at - startedAt),
       side: sell ? "sell" : "buy",
       text: sell ? `Sold ${ticker} for ${money(f.notional)} at ${price(f.px)}` : `Bought ${money(f.notional)} ${ticker} at ${price(f.px)}`,
       why: fillWhy(f),
-      pnl: sell ? (f.pnl ?? null) : null,
+      pnl: sell ? sellNet(fills, i) : null,
       tx: f.txid,
     };
   });

@@ -263,4 +263,23 @@ async function run(path: number[], targets: Record<number, -1 | 0 | 1>, r = rail
   check("end reasons in words", endLine("loss-limit") === "Max loss reached, so the ride ended" && endLine("end") === "The ride timer ran out");
   check("small P/L shows three decimals", money(0.004, true) === "+$0.004" && money(-0.25, true) === "-$0.25" && money(0) === "$0.00");
 }
+
+/* ── a sell says its P/L after both swaps' costs, and "even" at zero ── */
+{
+  const fills = [
+    { at: 1, action: "open-long" as const, px: 350, size: 0.0057, notional: 2, fee: 0.006, reason: "player" as const },
+    { at: 2, action: "close" as const, px: 350, size: 0.0057, notional: 1.988, fee: 0.006, pnl: 0, reason: "player" as const },
+  ];
+  const t = timeline(fills, 0, "TSLA");
+  check("a sell row nets the buy and sell costs", Math.abs((t[1].pnl ?? 0) + 0.012) < 1e-9);
+  const ev = rideEvents({ ...freshState(), fills: [fills[0]] }, { ...freshState(), fills });
+  check("the sell toast nets costs too", ev[0].kind === "sold" && Math.abs(ev[0].pnl + 0.012) < 1e-9);
+  check("a sell at zero says even", tradeLine({ kind: "sold", usd: 2, pnl: 0.0001 }, "TSLA") === "Sold for $2.00 (even)");
+}
+{
+  const paper = new PaperExecutor(30, 10);
+  await paper.open(1, 2, 100);
+  await paper.close(100);
+  check("paper fees come out of the budget, as a real swap", Math.abs((paper.cash() ?? 0) - (10 - 0.006 - 1.994 * 0.003)) < 1e-9);
+}
 process.exit(failed ? 1 : 0);
