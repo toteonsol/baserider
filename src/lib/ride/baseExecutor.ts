@@ -93,5 +93,6 @@ export class BaseExecutor implements Executor {
 
 function short(e: unknown): string {
   const m = (e as { shortMessage?: string })?.shortMessage || (e instanceof Error ? e.message : String(e));
-  return m.split("\n")[0].slice(0, 220);
+  // long enough to keep the decoded on-chain reason and the tx hash (why.ts reads both back)
+  return m.split("\n")[0].slice(0, 400);
 }

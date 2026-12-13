@@ -47,6 +47,11 @@ export function MessageSlot({ fb }: { fb: RideFeedbackView }) {
         <div className="display text-[17px] font-black uppercase leading-tight min-[640px]:text-[20px]">{m.title}</div>
       </div>
       {m.line && <div className="mt-0.5 text-[13px] font-semibold leading-snug text-bone/90 min-[640px]:text-[14px]">{m.line}</div>}
+      {m.raw && (
+        <div className="mt-0.5 font-mono text-[10.5px] leading-snug text-bone/55" data-testid="ride-msg-raw">
+          on-chain reason: {m.raw}
+        </div>
+      )}
       {m.tx && <div className="mt-1 text-[12px] font-bold uppercase tracking-wide text-[#8fb3ff] underline underline-offset-2">See it on BaseScan</div>}
     </div>
   );

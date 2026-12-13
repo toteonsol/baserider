@@ -10,6 +10,7 @@ export type WhyCode =
   | "budget"
   | "approval-ended"
   | "eth"
+  | "gas"
   | "price"
   | "quote"
   | "would-fail"
@@ -26,12 +27,17 @@ export interface Why {
   title: string;
   /** what it means and what to do */
   line: string;
+  /** the contract's own reason, shown small ("IG", "ExceededSpendPermission …") */
+  raw?: string;
+  /** the transaction, when one went on chain */
+  tx?: string;
 }
 
 const RULES: [RegExp, WhyCode][] = [
   [/region/i, "region"],
-  [/budget used up|under the \$\d+ floor/i, "budget"],
-  [/permission has ended|approval has ended|permission.*(expired|ended)/i, "approval-ended"],
+  [/ran short of gas/i, "gas"],
+  [/budget used up|under the \$\d+ floor|over what the ride's budget approval still allows/i, "budget"],
+  [/permission has ended|approval has ended|permission.*(expired|ended)|budget approval was not usable/i, "approval-ended"],
   [/eth for (network )?fees|insufficient funds|not enough eth|gas required exceeds|for gas/i, "eth"],
   [/would fail on chain/i, "would-fail"],
   [/worse than the pool price|price moved|price move/i, "price"],
@@ -45,6 +51,7 @@ const RULES: [RegExp, WhyCode][] = [
 const TEXT: Record<Exclude<WhyCode, "other">, Omit<Why, "code">> = {
   budget: { title: "Budget used up", line: "This ride has spent its budget. Sell to free cash, or end the ride." },
   "approval-ended": { title: "Your ride approval ended", line: "No more trades can start. End the ride and approve a new one." },
+  gas: { title: "Trade ran short of gas", line: "A pool on the route holds gas in reserve. No money moved; only the network fee was spent." },
   eth: { title: "Not enough ETH for fees", line: "Your ride account needs a little ETH on Base for network fees. Add some in Money." },
   price: { title: "Price moved too much since the quote", line: "Nothing was sent. Try again in a moment." },
   quote: { title: "Quote unavailable", line: "No fair price from the market right now. Nothing was sent." },
@@ -56,11 +63,32 @@ const TEXT: Record<Exclude<WhyCode, "other">, Omit<Why, "code">> = {
   session: { title: "Sign in again", line: "This page lost your Base Account session. Sign in with Base again." },
 };
 
+/** The contract's reason and the transaction, when the error sentence carries them (src/lib/base/revert.ts revertMessage). */
+export function revertBits(error: string): { raw?: string; tx?: string } {
+  const raw = /\(on-chain reason: ([^)]*)\)/i.exec(error)?.[1]?.trim();
+  const tx = /\b(0x[0-9a-fA-F]{64})\b/.exec(error)?.[1];
+  return { ...(raw ? { raw } : {}), ...(tx ? { tx } : {}) };
+}
+
 /** Sort an error sentence into a reason the rider can read while driving. */
 export function whyNot(error: string | null | undefined): Why {
   const e = String(error ?? "").trim();
-  for (const [re, code] of RULES) if (re.test(e)) return { code, ...TEXT[code as Exclude<WhyCode, "other">] };
-  // keep the executor's own words, without its "Buy did not go through:" lead
-  const line = e.replace(/^(buy|sell) did not go through:\s*/i, "").slice(0, 160) || "Nothing was sent.";
-  return { code: "other", title: "Trade did not go through", line };
+  const bits = revertBits(e);
+  // a decoded on-chain reason (src/lib/base/revert.ts): its plain line is already written for the rider
+  const m = /(Reverted on chain|This swap would fail on chain right now): (.*?)\s*\(on-chain reason:/i.exec(e);
+  if (m) {
+    const sent = /^reverted/i.test(m[1]);
+    const hit = RULES.find(([re, c]) => (c === "gas" || c === "budget" || c === "approval-ended" || c === "price") && re.test(m[2]));
+    const code: Exclude<WhyCode, "other"> = (hit?.[1] as Exclude<WhyCode, "other"> | undefined) ?? (sent ? "reverted" : "would-fail");
+    return { code, title: TEXT[code].title, line: m[2], ...bits };
+  }
+  for (const [re, code] of RULES) if (re.test(e)) return { code, ...TEXT[code as Exclude<WhyCode, "other">], ...bits };
+  // keep the executor's own words, without its "Buy did not go through:" lead or the raw bits shown apart
+  const line =
+    e
+      .replace(/^(buy|sell) did not go through:\s*/i, "")
+      .replace(/\s*\(on-chain reason: [^)]*\)/i, "")
+      .replace(/\s*tx 0x[0-9a-fA-F]{64}/, "")
+      .slice(0, 160) || "Nothing was sent.";
+  return { code: "other", title: "Trade did not go through", line, ...bits };
 }

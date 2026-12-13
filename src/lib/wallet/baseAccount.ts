@@ -19,9 +19,12 @@
  * Nothing here holds the rider's Base Account key; every Base Account action
  * (sign in, the permission, a gas top-up) opens Base Account's own window.
  */
-import { getAddress, numberToHex, type Address, type Hex } from "viem";
+import { createPublicClient, getAddress, http, numberToHex, type Address, type Hex } from "viem";
 import { base } from "viem/chains";
-import { PAYMASTER_URL } from "@/lib/base/config";
+import { BASE_RPC, PAYMASTER_URL } from "@/lib/base/config";
+import { decodeRevert, explainRevert, OnchainRevert, userOpOutcome } from "@/lib/base/revert";
+
+const rpc = createPublicClient({ chain: base, transport: http(BASE_RPC) });
 
 type Req = { method: string; params?: unknown };
 export interface Eip1193 {
@@ -123,6 +126,29 @@ export interface Call {
   to: Address;
   data?: Hex;
   value?: bigint;
+  /** this call's gas limit (Base Account's per-call gasLimitOverride); unset lets the wallet estimate */
+  gas?: bigint;
+}
+
+/**
+ * What a mined batch really did. The bundle transaction succeeds even when
+ * the batch inside it reverts, so read the EntryPoint's UserOperationEvent
+ * for this sender: success false throws OnchainRevert with the decoded
+ * reason (UserOperationRevertReason). A receipt we cannot read is not
+ * called a success or a failure here; the caller still checks what moved.
+ */
+async function assertBatchLanded(sub: Address, hash: Hex, id: string) {
+  const rc = await rpc.waitForTransactionReceipt({ hash, timeout: 60_000 }).catch(() => null);
+  if (!rc) return;
+  const out = userOpOutcome(rc.logs, sub, id);
+  if (out && !out.success) {
+    const reason = out.reason ?? decodeRevert("0x");
+    throw new OnchainRevert(reason, explainRevert(reason), hash);
+  }
+  if (!out && rc.status !== "success") {
+    const reason = decodeRevert("0x");
+    throw new OnchainRevert(reason, explainRevert(reason), hash);
+  }
 }
 
 const withTimeout = <T,>(p: Promise<T>, ms: number, why: string): Promise<T> =>
@@ -146,7 +172,12 @@ export async function sendRideCalls(sub: Address, calls: Call[], timeoutMs = 90_
           chainId: numberToHex(base.id),
           from: sub,
           atomicRequired: true,
-          calls: calls.map((c) => ({ to: c.to, data: c.data ?? "0x", value: numberToHex(c.value ?? BigInt(0)) })),
+          calls: calls.map((c) => ({
+            to: c.to,
+            data: c.data ?? "0x",
+            value: numberToHex(c.value ?? BigInt(0)),
+            ...(c.gas ? { capabilities: { gasLimitOverride: { value: numberToHex(c.gas) } } } : {}),
+          })),
           ...(PAYMASTER_URL ? { capabilities: { paymasterService: { url: PAYMASTER_URL } } } : {}),
         },
       ],
@@ -169,10 +200,16 @@ export async function sendRideCalls(sub: Address, calls: Call[], timeoutMs = 90_
     const s = st?.status;
     const hash = st?.receipts?.[0]?.transactionHash;
     if (s === 200 || s === "CONFIRMED" || s === "success") {
-      if (st?.receipts?.[0]?.status === "0x0") throw new Error(`The batch reverted on chain. Check it on BaseScan: ${hash ?? id}`);
-      if (hash) return hash;
+      if (hash) {
+        await assertBatchLanded(sub, hash, id);
+        if (st?.receipts?.[0]?.status === "0x0") throw new Error(`The batch reverted on chain. Only the network fee was spent. tx ${hash}`);
+        return hash;
+      }
     }
-    if (typeof s === "number" && s >= 400) throw new Error(s === 500 || s === 600 ? "The batch reverted on chain. Only gas was spent." : "Base did not take the batch. Nothing was sent.");
+    if (typeof s === "number" && s >= 400) {
+      if (hash) await assertBatchLanded(sub, hash, id); // throws with the decoded reason when there is one
+      throw new Error(s === 500 || s === 600 ? `The batch reverted on chain. Only the network fee was spent.${hash ? ` tx ${hash}` : ""}` : "Base did not take the batch. Nothing was sent.");
+    }
     if (s === "failure") throw new Error("The batch failed. Nothing was swapped.");
   }
   throw new Error("The swap did not confirm in time. Check your ride account on BaseScan before riding again.");

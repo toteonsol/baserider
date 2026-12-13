@@ -95,6 +95,10 @@ export interface Block {
   code: WhyCode;
   title: string;
   line: string;
+  /** the contract's own reason, shown small */
+  raw?: string;
+  /** the transaction, when the trade went on chain and reverted */
+  tx?: string;
   side: "buy" | "sell";
   at: number;
 }
