@@ -24,10 +24,10 @@ export function CupHero({ gate, onRide, onRideStock, onPoints }: { gate: Gate; o
         <span className="text-[#4d8bff]">Climb the weekly board.</span>
       </h1>
       <p className="mx-auto mt-3 max-w-[480px] text-center text-[15px] font-bold leading-snug text-bone min-[900px]:max-w-[600px] min-[900px]:text-[18px]">
-        Win prizes paid in stock. Bring your friends.
+        Buy, hold, or earn the trading fees. Win prizes paid in stock. Bring your friends.
       </p>
       <p className="mx-auto mt-2 max-w-[480px] text-center text-[13px] leading-relaxed text-flat min-[900px]:max-w-[600px] min-[900px]:text-[14.5px]">
-        Every ride is a real trade from your own Base Account: sign in once, set a budget, then ride with no popups. Your lane is your position in the stock. Every live trade earns Cup points.
+        Every ride is a real trade from your own Base Account: sign in once, set a budget, then ride with no popups. Ride a stock, or try the experimental modes: Range Rider earns pool fees while the price stays on your road, Miles buys as you drive, Gates fill at your price. Cup points reward good decisions, not trading volume.
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         <button

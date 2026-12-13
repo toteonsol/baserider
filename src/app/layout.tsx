@@ -30,7 +30,7 @@ const geistMono = localFont({
 export const metadata: Metadata = {
   title: "BASE RIDER · ride stocks, climb the weekly board",
   description:
-    "Ride tokenized stocks on Base, climb the Weekly Stock Cup, win prizes paid in stock. Bring your friends. Sign in once, set a budget, then ride with no popups. Every ride is a small, capped spot trade from your own Base Account. Not for US users.",
+    "Ride tokenized stocks on Base, climb the Weekly Stock Cup, win prizes paid in stock. Bring your friends. Buy and hold, or earn trading fees with Range Rider (experimental). Sign in once, set a budget, then ride with no popups. Every ride is a small, capped spot trade from your own Base Account. Not for US users.",
   applicationName: "Base Rider",
   appleWebApp: { capable: true, title: "Base Rider", statusBarStyle: "black-translucent" },
   icons: { icon: "/icons/192", apple: "/icons/180" },
