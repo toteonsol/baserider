@@ -32,7 +32,8 @@ export function submitRide(rec: RideRecord) {
   if (rec.live) return;
   const txids: string[] = [];
   const address = rec.address ?? (rec.live ? getRideAddress() : null);
-  if (base) void fetch(`${base}/api/rides`, {
+  // Base Rider scores rides on the Cup (lib/cup), never on the Monad board
+  if (base && false) void fetch(`${base}/api/rides`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -110,7 +111,8 @@ export function submitLiveRide(r: {
   txids: string[];
 }) {
   const address = r.owner && /^0x[0-9a-fA-F]{40}$/.test(r.owner) ? r.owner : null;
-  if (base) void fetch(`${base}/api/rides`, {
+  // Base Rider scores rides on the Cup (lib/cup), never on the Monad board
+  if (base && false) void fetch(`${base}/api/rides`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
