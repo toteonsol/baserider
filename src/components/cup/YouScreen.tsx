@@ -3,6 +3,7 @@
  * You: who you are on the board, your week in the Cup (overall and per
  * stock), your bests, your crew, and every ride in the logbook.
  */
+import { KeptRoads } from "../modes/KeptRoads";
 import { STOCK_NAMES } from "@/lib/base/config";
 import { tickerOf } from "@/lib/usePools";
 import { useCup } from "@/lib/cup/useCup";
@@ -59,6 +60,7 @@ export function YouScreen({ owner, onRide, onPoints }: { owner: string | null; o
           ))}
         </div>
       </section>
+      <KeptRoads />
       <CrewPanel onRide={onRide} />
       <div className="mt-6">
         <Logbook owner={owner} />

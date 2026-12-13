@@ -168,9 +168,10 @@ export type PostState =
 
 /** File a live ride for the board. It waits in this week's queue until it posts. */
 export function queueRide(p: Omit<PendingRide, "id" | "wk" | "at">): PendingRide | null {
-  if (!CUP_SHARED || !p.txHashes.length || !isStock(p.stock)) return null;
+  const first = p.txHashes[0] ?? p.lpTxHashes?.[0];
+  if (!CUP_SHARED || !first || !isStock(p.stock)) return null;
   const now = Date.now();
-  const item: PendingRide = { ...p, id: p.txHashes[0].toLowerCase(), wk: weekId(now), at: now };
+  const item: PendingRide = { ...p, id: first.toLowerCase(), wk: weekId(now), at: now };
   const list = readPending(now).filter((x) => x.id !== item.id);
   writePending([...list, item]);
   notify();

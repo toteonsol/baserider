@@ -38,13 +38,15 @@ export function useCupPost(r: {
   qa: boolean;
   stock: string;
   txHashes: string[];
+  /** Range Rider collect transactions, scored by the server from their fees */
+  lpTxHashes?: string[];
   clientPoints: number;
   dare?: { key: string; pts: number };
 }) {
   const [state, setState] = useState<PostState>({ k: "idle" });
   const [id, setId] = useState<string | null>(null);
   const started = useRef(false);
-  const eligible = CUP_SHARED && r.live && !r.qa && r.txHashes.length > 0 && isStock(r.stock);
+  const eligible = CUP_SHARED && r.live && !r.qa && (r.txHashes.length > 0 || (r.lpTxHashes?.length ?? 0) > 0) && isStock(r.stock);
 
   const post = useCallback(async (pid: string) => {
     setState({ k: "signing" });
@@ -57,7 +59,7 @@ export function useCupPost(r: {
     const owner = ownerWallet();
     if (!owner || !isStock(r.stock)) return;
     const sub = rideAccountWallet();
-    const item = queueRide({ owner, ...(sub ? { sub } : {}), stock: r.stock, txHashes: r.txHashes, clientPoints: Math.max(0, Math.round(r.clientPoints)), dare: r.dare });
+    const item = queueRide({ owner, ...(sub ? { sub } : {}), stock: r.stock, txHashes: r.txHashes, ...(r.lpTxHashes?.length ? { lpTxHashes: r.lpTxHashes } : {}), clientPoints: Math.max(0, Math.round(r.clientPoints)), dare: r.dare });
     if (!item) return;
     setId(item.id);
     void post(item.id);
@@ -76,7 +78,7 @@ export function CupPostBlock({ post }: { post: ReturnType<typeof useCupPost> }) 
       <div className="display text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#4d8bff]">Cup board</div>
       {s.k === "posted" ? (
         <p className="mt-0.5 text-[12.5px] leading-snug text-bone" data-testid="cup-post-done">
-          On the board: <b>+{s.points.toLocaleString("en-US")}</b> Cup points from {s.verified} verified {s.verified === 1 ? "trade" : "trades"}
+          On the board: <b>+{s.points.toLocaleString("en-US")}</b> Cup points from {s.verified} verified {s.verified === 1 ? "transaction" : "transactions"}
           {s.dare ? `, dare win included` : ""}.
           {s.rejected.length > 0 && <span className="text-flat"> {s.rejected.length} did not count ({s.rejected[0].reason}).</span>}
         </p>

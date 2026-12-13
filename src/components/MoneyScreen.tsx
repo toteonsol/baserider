@@ -12,6 +12,7 @@
  *                    so MAX never fails; every amount is checked first.
  *   Ride account     the Base Account's Sub Account that trades during a ride
  */
+import { KeptRoads } from "./modes/KeptRoads";
 import { useEffect, useRef, useState } from "react";
 import { useWallet, stockUnits, type Holdings } from "@/lib/wallet/base";
 import { DEFAULT_RAILS } from "@/lib/ride/engine";
@@ -78,6 +79,7 @@ export function MoneyScreen() {
     <div className="mx-auto grid w-full max-w-5xl gap-4 px-4 py-4 lg:grid-cols-2">
       <div className="space-y-4">
         <Readiness items={items} onFix={fix} busy={!!w.busy} />
+        <KeptRoads />
 
         {!isBase && (
           <section className="card border-2 border-[#0052FF] px-5 py-4" data-testid="money-needs-base">

@@ -3,6 +3,7 @@ import { Roadmap } from "@/components/Roadmap";
 import { PointsRules } from "@/components/cup/PointsRules";
 import { addressUrl, LIFI_DIAMOND, MAX_BUY_USD, STOCKS, USDC } from "@/lib/base/config";
 import { CUP_SHARED_CONFIGURED } from "@/lib/cup/shared";
+import { EXPERIMENTAL_LINE } from "@/lib/modes/config";
 
 export const metadata: Metadata = {
   title: "How it works · BASE RIDER",
@@ -33,6 +34,37 @@ const NOTES = [
   ["After the ride", "Everything left in the ride account, USDC and any stock, goes home to your Base Account, and the ride's spend permission is revoked. If the revoke cannot go through, the permission still ends by itself at the end of the ride window."],
   ["Other wallets", "Rabby, MetaMask and other browser wallets can fund your Base Account and receive withdrawals in Money. Riding needs Base Account, because other wallets ask you to approve every lane change."],
 ];
+
+const MODE_LEARN = [
+  {
+    id: "range",
+    k: "Range Rider",
+    how: "The road's edges are a price range, the car is the stock's price in its Aerodrome pool on Base. Your small budget becomes a liquidity position in that pool, split into USDC and the stock, owned by your ride account. While the price stays between the edges, every swap through the pool pays your position a small share of its fee. Off the road it earns nothing and holds only one of the two: all USDC above the road, all stock below it.",
+    limits: "Smart Drive suggests the road's width from recent moves (Calm, Normal, Wild). If the price leaves the road for the seconds you choose, it exits to USDC or recenters, your choice. A recenter goes only when the last one was at least a minute ago and it costs no more than the fees it is likely to earn; otherwise it holds and says why. Your max loss always exits. The screen shows what you would get if you exited now, and how much price moves cost you against just holding (impermanent loss).",
+    risks: "At ride sizes the fees are tiny: last week a $10 road earned well under a cent an hour, while opening and closing cost a few cents in network fees and LI.FI's 0.25% swap fee. Keeping the road open after the ride is how fees add up, and it keeps the same risks. A price that runs away leaves you holding the side that lost. The position does not earn AERO: that goes to staked positions, and the gauge takes back AERO from anything unstaked within about 50 minutes.",
+  },
+  {
+    id: "miles",
+    k: "Miles buy stock",
+    how: "Drive, and the distance buys the stock: every 100 m owes 10 cents. Cents are batched into buys of at least $1, at most one every 10 seconds, so costs stay sane. Speed sets the pace. The screen shows what you bought and your average price.",
+    limits: "Smart Drive can set the speed: slower when the price runs above its recent line, faster below it. The budget caps the total; your max loss stops the buying.",
+    risks: "Each buy pays LI.FI's 0.25% and about a third of a cent of network fee. Buying slowly does not protect you from the price falling afterwards.",
+  },
+  {
+    id: "gates",
+    k: "Gates",
+    how: "Drop a buy gate below the price or a sell gate above it on the road ahead. Each shows its distance in dollars and in road meters. When the price reaches a gate during the ride, it fills through the same checked swap as every ride.",
+    limits: "Smart Drive spaces the gate choices by how much the stock has been moving. Four open gates at most; buy gates spend a set size each, inside the budget; sell gates sell only what this ride bought; max loss ends the ride.",
+    risks: "Gates fill only while the ride is open, a price can pass a gate and keep going, and a gate fills at the price when the swap lands, not exactly the gate's price.",
+  },
+  {
+    id: "convoy",
+    k: "Convoy (preview)",
+    how: "Riders who buy and sell the same stock within a few seconds could trade with each other instead of the pool, skipping the router and pool fees on the matched part. The preview works one batch window through on example orders.",
+    limits: "It would settle both sides in one transaction or not at all, at the pool's own price, with each rider's signed worst price and deadline.",
+    risks: "It needs a small settlement contract that has not been written or audited, so today it is a preview and moves no money.",
+  },
+] as const;
 
 export default function About() {
   return (
@@ -83,12 +115,40 @@ export default function About() {
         </div>
       </Section>
 
+      <Section title="Modes · experimental" id="modes">
+        <div className="card border-2 border-[#ffd166]/60 px-5 py-4 text-sm text-lavender/90">
+          <p>
+            <b className="text-[#ffd166]">{EXPERIMENTAL_LINE}</b> Four new ways to ride. You do not need trading skill: Smart Drive suggests the settings, draws a line on the road
+            showing where it would steer, and can steer for you. Every mode has limits built in and never sells by itself at the end: you choose to keep or sell.
+          </p>
+        </div>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {MODE_LEARN.map((m) => (
+            <div key={m.k} className="card px-4 py-3" data-testid={`learn-${m.id}`}>
+              <div className="font-display font-bold">{m.k}</div>
+              <p className="mt-1 text-sm text-lavender/80">{m.how}</p>
+              <p className="mt-1.5 text-sm text-lavender/80">
+                <b className="text-papaya">Built-in limits:</b> {m.limits}
+              </p>
+              <p className="mt-1.5 text-sm text-lavender/80">
+                <b className="text-blood">Risks:</b> {m.risks}
+              </p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-sm text-lavender/70">
+          Points in the modes come from good decisions and real fees, not from how much you trade: staying on the road, holding when a recenter would cost more than it earns,
+          gates that filled, miles that bought below the ride&apos;s average price, and Range Rider fees the Cup server reads from your collect transaction on Base (10 points a cent,
+          up to 150 a ride). Nothing here is advice or a promise of returns.
+        </p>
+      </Section>
+
       <Section title="Rails on every ride">
         <ul className="card space-y-1.5 px-5 py-4 text-sm text-lavender/90">
           <li>Take profit and stop: you set them before every ride, for example sell if the stock rises 2% or falls 1.5% from your buy price. On the road they are two gates, green and red, that move with the real price.</li>
           <li>Size cap: no buy can spend more than ${MAX_BUY_USD}.</li>
           <li>Ride budget: one spend permission in USDC, from $2 to ${MAX_BUY_USD}, that ends with the ride. The ride cannot take more than that from your Base Account.</li>
-          <li>Max loss and timer: the ride ends and sells, with no popup.</li>
+          <li>Max loss: the ride sells and ends, with no popup. Timer and Exit: the ride ends and nothing sells by itself. You choose Keep holding or Sell.</li>
           <li>Slippage: quotes ask for 0.5% and anything over 1% is refused, as is a price 3% worse than the pool.</li>
           <li>Approvals: exactly the amount of one swap, never unlimited.</li>
           <li>Only the ride&apos;s own stock: what you held before is left alone, unless you press Sell all in Money.</li>
@@ -164,9 +224,9 @@ export default function About() {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <section className="mt-10">
+    <section className="mt-10 scroll-mt-6" id={id}>
       <h2 className="label mb-3">{title}</h2>
       {children}
     </section>

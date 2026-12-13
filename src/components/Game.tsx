@@ -34,9 +34,15 @@ import { useRideFlow } from "@/lib/cup/useRideFlow";
 import { useQaRide } from "@/lib/cup/useQaRide";
 import { useIncomingLinks } from "@/lib/cup/useIncomingLinks";
 import { usd } from "@/lib/fmt";
+import { isStock } from "@/lib/base/config";
 import { CoinbaseWindowPanel } from "@/components/wallet/CoinbaseWindowPanel";
 import { ReadyScreen } from "@/components/ride/ReadyScreen";
 import { tickerOf } from "@/lib/usePools";
+import { useModeFlow } from "@/lib/modes/useModeFlow";
+import { ModesSection } from "./modes/ModesSection";
+import { ModeSetup } from "./modes/ModeSetup";
+import { ModeRide } from "./modes/ModeRide";
+import { ConvoyPreview } from "./modes/ConvoyPreview";
 
 // the world is heavy (three.js); load it only when a ride opens
 const ThreeRide = dynamic(() => import("./ThreeRide"), { ssr: false });
@@ -83,6 +89,7 @@ export function Game() {
     [qa],
   );
   const flow = useRideFlow({ bridge, asset, setAsset, onRoad, onMoney: () => openMoney("wallet") });
+  const modes = useModeFlow(bridge.region);
 
   // ⌘K / the rail's Ride button, from anywhere
   useEffect(() => {
@@ -92,6 +99,9 @@ export function Game() {
   }, [flow]);
 
   const exitRide = () => {
+    // leaving the result without choosing keeps holding: the stock goes home, nothing is sold
+    const h = qaRide ? qa.hold : bridge.hold;
+    if (h && !h.busy) h.keep();
     setRiding(false);
     if (qaRide) qa.disarm();
     setQaRide(false);
@@ -107,6 +117,16 @@ export function Game() {
     go("home");
     setTimeout(() => crewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
+
+  /* ── an experimental mode ride owns the screen ── */
+  if (modes.riding) {
+    return (
+      <>
+        <ModeRide flow={modes} />
+        <CoinbaseWindowPanel />
+      </>
+    );
+  }
 
   /* ── a ride is open: it owns the screen ── */
   if (riding) {
@@ -133,6 +153,7 @@ export function Game() {
             qa: qaRide,
             account: qaRide ? { budget: bridge.budgetUsd, left: qa.state?.cashLeft ?? bridge.budgetUsd } : bridge.account,
             close: qaRide ? null : bridge.close,
+            hold: qaRide ? qa.hold : bridge.hold,
             onRideAgain: rideAgain,
           }}
         />
@@ -231,6 +252,7 @@ export function Game() {
               <CupHero gate={flow.gate} onRide={() => openRide()} onRideStock={(s) => openRide(s)} onPoints={() => setPoints(true)} />
               <CupPanel onPoints={() => setPoints(true)} onRide={() => openRide()} />
               <HowItWorks connected={wallet.canRide} onConnect={() => void wallet.signIn()} onRide={() => openRide()} onCrew={toCrew} />
+              <ModesSection onOpen={(m) => (bridge.armed ? setRiding(true) : modes.open(m, isStock(asset) ? asset : undefined))} />
               <div ref={crewRef} className="scroll-mt-4">
                 <CrewPanel onRide={() => openRide()} />
               </div>
@@ -274,6 +296,8 @@ export function Game() {
 
       {flow.sheet && <RideSetup flow={flow} bridge={bridge} challenge={links.challenge} onTrade={() => { flow.close(); go("trade"); }} onMoney={() => { flow.close(); openMoney("wallet"); }} />}
       {readyView}
+      {modes.sheet && modes.sheet !== "convoy" && <ModeSetup flow={modes} onMoney={() => { modes.setSheet(null); openMoney("wallet"); }} />}
+      {modes.sheet === "convoy" && <ConvoyPreview onClose={() => modes.setSheet(null)} />}
       <CoinbaseWindowPanel />
       {points && <PointsSheet onClose={() => setPoints(false)} />}
       {bridge.receipt && !bridge.armed && <ReceiptSheet receipt={bridge.receipt} onClose={bridge.dismissReceipt} />}

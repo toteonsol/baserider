@@ -108,6 +108,8 @@ export interface PendingRide {
   sub?: string;
   stock: Stock;
   txHashes: string[];
+  /** Range Rider collect transactions: the server scores their fees (LP fee points) */
+  lpTxHashes?: string[];
   clientPoints: number;
   dare?: { key: string; pts: number };
   at: number;
@@ -165,7 +167,9 @@ export interface RidePostResult {
   points: number;
   cup: number;
   dare: number;
-  verified: { hash: string; side: "buy" | "sell"; usd: number }[];
+  verified: { hash: string; side: "buy" | "sell" | "lp"; usd: number }[];
+  /** Range Rider fee points the server scored from collect transactions */
+  lp?: number;
   rejected: { hash: string; reason: string }[];
 }
 
@@ -174,7 +178,7 @@ export async function postRide(p: PendingRide, riderName: string, crew: string |
   const r = await fetch(`${CUP_API}/api/cup/ride`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ wallet: p.owner, subAccount: p.sub, riderName, crew: crew ?? undefined, stock: p.stock, txHashes: p.txHashes, clientPoints: p.clientPoints, dare: p.dare, ...sig }),
+    body: JSON.stringify({ wallet: p.owner, subAccount: p.sub, riderName, crew: crew ?? undefined, stock: p.stock, txHashes: p.txHashes, ...(p.lpTxHashes?.length ? { lpTxHashes: p.lpTxHashes } : {}), clientPoints: p.clientPoints, dare: p.dare, ...sig }),
   });
   return json<RidePostResult>(r);
 }
