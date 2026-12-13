@@ -2,7 +2,9 @@
 /**
  * The in-ride card, top left: the stock now, your position against it
  * (entry, now, P/L in $ and %, both rail levels), this ride's Cup points and
- * where they put you this week, and the market car.
+ * where they put you this week, and the market car. On a live ride, a chip
+ * says what the ride budget still allows, and a failed swap gets one plain
+ * line (the car is flat after a failed buy).
  */
 import type { RideState } from "@/lib/ride/engine";
 import type { Challenge } from "@/lib/game/challenge";
@@ -24,6 +26,7 @@ export function RideHud({
   ghostM,
   challenge,
   qa,
+  account,
 }: {
   ticker: string;
   quote: { mid: number; m5: number; m24: number } | null;
@@ -37,6 +40,8 @@ export function RideHud({
   ghostM: number | null;
   challenge: Challenge | null;
   qa: boolean;
+  /** the live ride's budget: what it may still take from the Base Account */
+  account?: { budget: number; left: number } | null;
 }) {
   const cup = useCup();
   const now = mid || quote?.mid || 0;
@@ -55,6 +60,15 @@ export function RideHud({
   const net = real.pnl - real.fees;
   return (
     <div data-testid="stock-hud">
+      {account && (
+        <div
+          className="font-telemetry mb-1 inline-flex items-center gap-1.5 whitespace-nowrap border border-[#4d8bff]/70 bg-[#0052FF]/15 px-1.5 py-0.5 text-[11px] font-bold text-bone min-[640px]:text-[11.5px]"
+          data-testid="hud-budget"
+        >
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4d8bff]" aria-hidden />
+          Riding live · budget ${account.left.toFixed(2)} left
+        </div>
+      )}
       <div className="flex items-baseline gap-2 whitespace-nowrap">
         <span className="display text-[15px] font-black tracking-wide text-bone min-[640px]:text-[17px]">{ticker}</span>
         <span className="font-telemetry text-[15px] font-bold text-bone min-[640px]:text-[17px]">{now ? fmtPx(now) : "reading"}</span>
@@ -77,11 +91,17 @@ export function RideHud({
         </div>
       ) : (
         <div className="font-telemetry whitespace-nowrap text-[11.5px] text-flat" data-testid="hud-flat">
-          {state?.busy ? "Confirm in your wallet" : "Holding cash · right lane buys"}
+          {state?.busy ? "Swapping on Base" : "Holding cash · right lane buys"}
           <span className="hidden min-[640px]:inline">
             {" "}
             · take {takePct ? `+${takePct}%` : "off"}, stop {stopPct}% down
           </span>
+        </div>
+      )}
+      {state?.lastError && !state.busy && (
+        <div className="mt-1 max-w-[300px] whitespace-normal text-[11px] font-bold leading-snug text-blood min-[640px]:max-w-[340px] min-[640px]:text-[11.5px]" role="status" data-testid="hud-error">
+          {state.lastError}
+          {state.size ? " The ride still holds it; centre tries the sell again and the ride's end sells too." : " You're flat."}
         </div>
       )}
       <div className="font-telemetry mt-1 whitespace-nowrap text-[11px] text-flat min-[640px]:text-[12px]" data-testid="hud-cup">
@@ -111,7 +131,7 @@ export function RideHud({
           Dare {challenge.pts.toLocaleString("en-US")} · you {ridePts.toLocaleString("en-US")}
         </div>
       )}
-      {qa && <div className="mt-1 text-[10.5px] font-bold uppercase text-flat-dim">QA ride · paper fills, no wallet</div>}
+      {qa && <div className="mt-1 text-[10.5px] font-bold uppercase text-flat-dim">QA ride · paper fills, no wallet, paper budget</div>}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 /**
  * Weekly Stock Cup checks: the week window, Cup points and the live bonus,
- * crews, the market ghost, the rail gates and labels, the ride gate, boards.
+ * crews, the market ghost, the rail gates and labels, the ride gate (Base
+ * Account), the ride budget, boards.
  *   npm run verify:cup
  */
 import { weekStart, weekEnd, weekId, msToReset, inWeek, fmtCountdown, WEEK_ID_RE } from "../src/lib/cup/week";
@@ -27,7 +28,10 @@ import {
   PAST_MOVE_NOTE,
   type LearnSnap,
 } from "../src/lib/cup/rails";
-import { rideGate, type GateInput } from "../src/lib/cup/gate";
+import { rideGate, needsGasTopUp, NO_POPUPS_LINE, type GateInput } from "../src/lib/cup/gate";
+import { budgetLine, clampBudget, clampClip, netMoved, nextBuyUnits, pullFor, rideWindowSec, CLOSE_GRACE_SEC, GAS_TOPUP_ETH, MIN_RIDE_GAS_ETH } from "../src/lib/ride/budget";
+import { DEFAULT_BUDGET_USD, DEFAULT_CLIP_USD, MAX_BUDGET_USD, MAX_BUY_USD, MIN_BUDGET_USD, MIN_CLIP_USD } from "../src/lib/base/config";
+import { DEFAULT_RAILS } from "../src/lib/ride/engine";
 import { weekTotals, personalBests, rankRows, rankOf, rankWith, gapToNext } from "../src/lib/cup/board";
 import { sharedRows, sharedGap, pendingThisWeek, SIGN_RIDE_LINE, type ServerBoard, type PendingRide } from "../src/lib/cup/shared";
 
@@ -180,28 +184,70 @@ const trips = roundTrips(
 );
 check("round trips pair buys and sells", trips.length === 2 && trips[0].exit === 408 && trips[0].reason === "Take profit" && near(trips[0].pct, 2) && trips[0].sellTx === "0xb" && trips[1].exit === null && trips[1].reason === "Open");
 
-/* ── the ride gate ── */
+/* ── the ride gate · riding needs Base Account ── */
 const gi = (o: Partial<GateInput>): GateInput => ({
-  hasWallet: true,
+  kind: "base",
   owner: "0x0000000000000000000000000000000000000001",
+  sub: "0x0000000000000000000000000000000000000002",
   connecting: false,
   region: { checked: true, blocked: false, country: "DE" },
   eth: 0.01,
   usdc: 20,
-  clipUsd: 5,
+  rideEth: 0.001,
+  paymaster: false,
+  clipUsd: 2,
+  budgetUsd: 10,
+  minBuy: 1,
+  ticker: "TSLA",
   priceReady: true,
   armed: false,
   ...o,
 });
-check("ready when everything is in", rideGate(gi({})).kind === "ready" && rideGate(gi({})).action === "arm");
-check("blocked region wins over everything but live", rideGate(gi({ owner: null, region: { checked: true, blocked: true, country: "US" } })).kind === "blocked");
+check("ready when everything is in: Approve and ride", rideGate(gi({})).kind === "ready" && rideGate(gi({})).action === "arm" && rideGate(gi({})).cta === "Approve and ride");
+check("ready line says no popups and names the budget", /no popups/.test(rideGate(gi({})).line) && /\$10 USDC budget/.test(rideGate(gi({})).line));
+check("blocked region wins over everything but live", rideGate(gi({ owner: null, kind: null, region: { checked: true, blocked: true, country: "US" } })).kind === "blocked");
 check("blocked headline", rideGate(gi({ region: { checked: true, blocked: true, country: "US" } })).title === "Live riding isn't available in your region");
 check("region unknown reads as blocked", rideGate(gi({ region: { checked: true, blocked: true, country: null } })).kind === "blocked");
-check("no wallet connected opens Connect wallet", rideGate(gi({ owner: null })).action === "connect");
-check("no wallet installed still says connect", rideGate(gi({ owner: null, hasWallet: false })).kind === "no-wallet");
-check("low USDC asks for funds", rideGate(gi({ usdc: 2 })).kind === "funds");
-check("no gas asks for funds", rideGate(gi({ eth: 0 })).kind === "funds");
+check("nobody signed in: Sign in with Base", rideGate(gi({ owner: null, kind: null, sub: null })).action === "signin" && rideGate(gi({ owner: null, kind: null })).cta === "Sign in with Base");
+check("another wallet only: riding needs Base Account", rideGate(gi({ kind: "injected", sub: null })).kind === "needs-base" && rideGate(gi({ kind: "injected" })).action === "signin");
+check("Base Account without a ride account signs in again", rideGate(gi({ sub: null })).action === "signin");
+check("low USDC asks for funds", rideGate(gi({ usdc: 1 })).kind === "funds");
+check("USDC under the budget still rides, and says so", rideGate(gi({ usdc: 4 })).kind === "ready" && /holds \$4\.00/.test(rideGate(gi({ usdc: 4 })).line));
+check("ride account without gas and a Base Account without ETH asks for funds", rideGate(gi({ rideEth: 0, eth: 0 })).kind === "funds");
+check("ride account without gas: the ready line mentions the one-time top-up", /ETH for gas sent once/.test(rideGate(gi({ rideEth: 0 })).line));
+check("a paymaster skips the gas top-up", rideGate(gi({ rideEth: 0, eth: 0, paymaster: true })).kind === "ready" && !/ETH for gas/.test(rideGate(gi({ rideEth: 0, paymaster: true })).line));
+check("a buy bigger than the budget stops in setup", rideGate(gi({ clipUsd: 12, budgetUsd: 10 })).kind === "size");
+check("a size under the stock's smallest fair buy stops in setup", rideGate(gi({ clipUsd: 1, minBuy: 5 })).kind === "size" && /TSLA needs at least \$5/.test(rideGate(gi({ clipUsd: 1, minBuy: 5 })).title));
+check("unknown smallest buy does not block", rideGate(gi({ clipUsd: 1, minBuy: null })).kind === "ready");
 check("armed is live", rideGate(gi({ armed: true })).kind === "live");
+const noDash = (x: string) => !/[\u2013\u2014]/.test(x);
+check("gate copy has no em or en dashes", [gi({}), gi({ kind: "injected" }), gi({ owner: null, kind: null }), gi({ usdc: 1 }), gi({ rideEth: 0, eth: 0 }), gi({ clipUsd: 1, minBuy: 5 })].every((x) => noDash(rideGate(x).title + rideGate(x).line)));
+check("the no-popups line", NO_POPUPS_LINE === "Sign in once, set a budget, then ride with no popups. Your lane trades within that budget.");
+
+/* ── the ride budget ── */
+check("defaults: buy $2, budget $10", DEFAULT_CLIP_USD === 2 && DEFAULT_BUDGET_USD === 10 && DEFAULT_RAILS.clipUsd === 2);
+check("budget floor $2, cap is the size cap", MIN_BUDGET_USD === 2 && MAX_BUDGET_USD === MAX_BUY_USD && clampBudget(1) === 2 && clampBudget(99) === MAX_BUY_USD);
+check("buy floor $1", MIN_CLIP_USD === 1 && clampClip(0) === 1 && clampClip(80) === MAX_BUY_USD);
+check("$10 budget = about 5 buys of $2", budgetLine(10, 2) === "$10 budget = about 5 buys of $2");
+check("budget line, one buy", budgetLine(3, 2) === "$3 budget = about 1 buy of $2");
+check("budget under one buy says so", /less than one \$5 buy/.test(budgetLine(2, 5)));
+const u = (d: number) => BigInt(Math.round(d * 1e6));
+check("a buy pulls only what the ride account lacks", pullFor(u(2), u(0.5)) === u(1.5) && pullFor(u(2), u(3)) === BigInt(0));
+check("next buy: full size when the budget allows", nextBuyUnits(u(2), u(0), u(10), u(1)) === u(2));
+check("next buy: the last of the budget", nextBuyUnits(u(2), u(0.2), u(1.3), u(1)) === u(1.5));
+check("next buy: none under the floor", nextBuyUnits(u(2), u(0.2), u(0.3), u(1)) === null);
+check("the permission window is the ride plus the closing grace", rideWindowSec(180) === 180 + CLOSE_GRACE_SEC);
+const A = "0x" + "a".repeat(40), S = "0x" + "5".repeat(40), X = "0x" + "e".repeat(40), USD = "0x" + "c".repeat(40), STK = "0x" + "d".repeat(40);
+const tx = [
+  { token: USD, from: A, to: S, value: u(2) }, // the pull: the rider's own money
+  { token: USD, from: S, to: X, value: u(2) }, // the swap pays
+  { token: STK, from: X, to: S, value: BigInt(569_000) }, // the stock arrives
+];
+check("netMoved: the pull nets out, the swap counts", netMoved(tx, USD, [S, A]) === -u(2) && netMoved(tx, STK, [S, A]) === BigInt(569_000));
+check("netMoved: from the ride account alone the pull would hide the buy", netMoved(tx, USD, [S]) === BigInt(0));
+check("netMoved: case does not matter", netMoved(tx, USD.toUpperCase().replace("0X", "0x"), [S.toUpperCase().replace("0X", "0x"), A]) === -u(2));
+const gasGate = { paymaster: false, rideEth: MIN_RIDE_GAS_ETH / 2 };
+check("gas top-up only below the floor and without a paymaster", needsGasTopUp(gasGate) && !needsGasTopUp({ ...gasGate, paymaster: true }) && !needsGasTopUp({ paymaster: false, rideEth: GAS_TOPUP_ETH }));
 
 /* ── boards ── */
 const now = sun;
@@ -258,7 +304,7 @@ const rowsOut = sharedRows(sb([["0x" + "1".repeat(40), 500, 1]], { points: 40, r
 check("shared rows: you are added when off the list", rowsOut.length === 2 && rowsOut[1].you === true && rowsOut[1].rank === 7);
 check("shared gap only when ranks touch", sharedGap(rowsOut) === null);
 check("shared rows without a wallet: nobody is you", sharedRows(sb([[W, 10, 1]]), null).every((r) => !r.you));
-const pend = (wk: string): PendingRide => ({ id: wk, wk, owner: W, stock: "TSLAc", txHashes: ["0x" + "b".repeat(64)], clientPoints: 10, at: 0 });
+const pend = (wk: string): PendingRide => ({ id: wk, wk, owner: W, sub: "0x" + "5".repeat(40), stock: "TSLAc", txHashes: ["0x" + "b".repeat(64)], clientPoints: 10, at: 0 });
 check("pending rides: only this Cup week can still post", pendingThisWeek([pend("2026-W49"), pend("2026-W50")], sun).map((p) => p.wk).join() === "2026-W50");
 check("the signature line says no gas, no money moves", SIGN_RIDE_LINE === "Sign to put this ride on the Cup board. No gas, no money moves.");
 

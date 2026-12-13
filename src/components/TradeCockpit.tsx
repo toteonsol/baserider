@@ -48,9 +48,9 @@ export function TradeCockpit({
   const net = s ? netPnl(s, b.feed.mid) : 0;
   const lastTx = s?.fills.filter((f) => f.txid).at(-1)?.txid;
   const lights = [
-    { ok: b.ready.wallet, t: "wallet connected", fix: "connect" },
-    { ok: b.ready.gas, t: "ETH for gas", fix: "check wallet" },
-    { ok: b.ready.usdc, t: `USDC ≥ ${usd(r.clipUsd)}`, fix: "check wallet" },
+    { ok: b.ready.wallet, t: "signed in with Base", fix: "sign in" },
+    { ok: b.ready.gas, t: "ETH for gas", fix: "check Money" },
+    { ok: b.ready.usdc, t: `USDC ≥ ${usd(r.clipUsd)}`, fix: "check Money" },
   ];
 
 
@@ -62,8 +62,8 @@ export function TradeCockpit({
           <h1 className="display mt-1 text-[26px] font-black uppercase leading-none text-bone min-[900px]:text-[34px]">Your stock, your rails.</h1>
           <p className="mt-2 text-[13px] text-flat">
             Every ride trades: the right lane buys a small, capped amount of the stock with USDC on Base, centre and left sell it back.
-            Spot only, no short. Your own wallet confirms every swap. Set the size, the stop, the take profit, the max loss and the ride
-            length here. Not available to US users.
+            Spot only, no short. Sign in once, set a budget, then ride with no popups: your lane trades within that budget. Set the size,
+            the stop, the take profit, the max loss and the ride length here. Not available to US users.
           </p>
         </div>
 
@@ -92,18 +92,18 @@ export function TradeCockpit({
         <div className="border-2 border-steel bg-ink-soft px-4 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="display text-[13px] font-black uppercase text-papaya">Your wallet</div>
+              <div className="display text-[13px] font-black uppercase text-papaya">Your Base Account</div>
               <div className="text-[11.5px] leading-snug text-flat">
                 {b.wallet.owner
                   ? `${b.wallet.owner.slice(0, 6)}…${b.wallet.owner.slice(-4)} · ${b.wallet.usdc == null ? "reading" : usd(b.wallet.usdc)} USDC on Base`
-                  : "not connected · connect to ride"}
+                  : "not signed in · sign in with Base to ride"}
               </div>
             </div>
             <button
-              onClick={() => (!b.wallet.owner && b.wallet.hasWallet ? void b.wallet.connect() : onMoney())}
-              className={`display border-2 px-3 py-1.5 text-[11px] font-bold uppercase ${b.wallet.owner ? "border-steel text-flat hover:text-bone" : "border-[#0052FF] bg-[#0052FF] text-white"}`}
+              onClick={() => (!b.wallet.canRide ? void b.wallet.signIn() : onMoney())}
+              className={`display border-2 px-3 py-1.5 text-[11px] font-bold uppercase ${b.wallet.canRide ? "border-steel text-flat hover:text-bone" : "border-[#0052FF] bg-[#0052FF] text-white"}`}
             >
-              {b.wallet.owner ? "money" : "Connect wallet"}
+              {b.wallet.canRide ? "money" : "Sign in with Base"}
             </button>
           </div>
           <p className="mt-2 text-[11px] text-flat">
@@ -118,8 +118,8 @@ export function TradeCockpit({
         <div className="grid grid-cols-2 border-2 border-steel">
           {(
             [
-              ["turbo", "You drive", "steer the world · a lane change asks for a swap"],
-              ["passenger", "Passenger", "follows the pool's price and flow · you still confirm each swap"],
+              ["turbo", "You drive", "steer the world · a lane change swaps, no popup"],
+              ["passenger", "Passenger", "follows the pool's price and flow · within your budget, no popup"],
             ] as const
           ).map(([k, t, d], i) => (
             <button
@@ -146,8 +146,8 @@ export function TradeCockpit({
             <Slider label="Ride length" v={r.durationSec} min={60} max={600} step={60} fmt={(x) => `${x / 60} min`} on={(x) => set("durationSec", x)} off={b.armed} />
           </div>
           <p className="border-t border-hairline px-4 py-2.5 text-[11.5px] text-flat">
-            Rails work while this page is open, and they can only ask: a sell happens when you confirm it. The loss limit does not guarantee a
-            price.
+            Rails work while this page is open and sell by themselves, with no popups, inside your ride budget. The loss limit does not
+            guarantee a price.
           </p>
         </div>
 
@@ -171,7 +171,7 @@ export function TradeCockpit({
                 onClick={onRide}
                 className="gp-btn gp-btn-primary display w-full border-2 border-[#0052FF] bg-[#0052FF] px-4 py-3.5 text-[13px] font-black uppercase tracking-wide text-white"
               >
-                Ride {asset.replace(/c$/, "")} live
+                Set budget and ride {asset.replace(/c$/, "")}
               </button>
             </div>
             <p className="mt-3 text-[11px] text-flat-dim">Live riding is not available to users in the United States.</p>
@@ -190,7 +190,7 @@ export function TradeCockpit({
               <Big k="gas (est.)" v={usd(s?.fees ?? 0)} />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline px-4 py-2.5 text-[12px]">
-              <span className="text-flat">{s?.busy ? "confirm in your wallet…" : s?.lastError || (s?.size ? `holding ${s.size.toFixed(6)} ${asset}` : "flat")}</span>
+              <span className="text-flat">{s?.busy ? "swapping on Base…" : s?.lastError || (s?.size ? `holding ${s.size.toFixed(6)} ${asset}` : "flat")}</span>
               {lastTx && (
                 <span>
                   last tx <TxLink hash={lastTx} />

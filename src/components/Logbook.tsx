@@ -22,7 +22,7 @@ const FILTERS: [Filter, string][] = [
 ];
 
 const ROUTE: Record<Route, { label: string; cls: string }> = {
-  passkey: { label: "Base · your wallet", cls: "border-papaya text-papaya" },
+  passkey: { label: "Base · your account", cls: "border-papaya text-papaya" },
   apikey: { label: "other wallet", cls: "border-sky text-sky" },
   practice: { label: "no trade", cls: "border-steel text-flat" },
 };

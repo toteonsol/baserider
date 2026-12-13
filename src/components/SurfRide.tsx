@@ -574,8 +574,8 @@ export default function SurfRide({
       const live = armedRef.current;
       doPop(
         b === 1
-          ? `→ ${BAND_WORD[1]}${live ? " · selling, check your wallet…" : ""}`
-          : `→ ${BAND_WORD[b]}${live ? " · check your wallet…" : ""}`,
+          ? `→ ${BAND_WORD[1]}${live ? " · selling on Base…" : ""}`
+          : `→ ${BAND_WORD[b]}${live ? " · swapping on Base…" : ""}`,
         BAND_COLOR[b]);
     };
 
@@ -1475,7 +1475,7 @@ export default function SurfRide({
                 When the <b className="text-bone">barrel</b> opens, hold the side it names, making it out pays big
               </li>
               <li>
-                Wipeout = spun to <b className="text-bone">LINE</b>, and live, your wallet is asked to sell.
+                Wipeout = spun to <b className="text-bone">LINE</b>, and live, the ride sells what it holds.
               </li>
             </ul>
             <button

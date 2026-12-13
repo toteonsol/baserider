@@ -4,15 +4,19 @@
  *
  *   open(stock)  the ride setup sheet opens on that stock
  *   gate         what stands between the rider and a live ride (rideGate)
- *   go()         does the gate's one action: connect, open Money, or arm
- *                the live bridge; the road opens once the bridge is armed
+ *   go()         does the gate's one action: sign in with Base, open Money,
+ *                or "Approve and ride" (arm the live bridge); the road opens
+ *                once the bridge is armed
+ *   minBuy       the smallest buy that gets a fair quote on this stock now
  *
  * The take-profit and stop rails get plain defaults the first time the sheet
  * opens (rise 2%, fall 1.5%), shown and editable before every ride.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LiveBridge } from "@/lib/ride/useLiveBridge";
-import { isStock, type Stock } from "@/lib/base/config";
+import { PAYMASTER_URL, isStock, type Stock } from "@/lib/base/config";
+import { useMinBuy } from "@/lib/ride/useMinBuy";
+import { tickerOf } from "@/lib/usePools";
 import { setRideAsset } from "@/lib/game/liveFeed";
 import { setLiveSession } from "@/lib/game/rideLog";
 import { rideGate, type Gate } from "./gate";
@@ -42,14 +46,22 @@ export function useRideFlow({
   useEffect(() => setQa(qaAllowed()), []);
 
   const w = bridge.wallet;
+  const stock = (isStock(asset) ? asset : "TSLAc") as Stock;
+  const minBuy = useMinBuy(stock, w.sub, sheet && !bridge.region.blocked && bridge.region.checked);
   const gate: Gate = rideGate({
-    hasWallet: w.hasWallet,
+    kind: w.kind,
     owner: w.owner,
+    sub: w.sub,
     connecting: !!w.busy,
     region: bridge.region,
     eth: w.eth,
     usdc: w.usdc,
+    rideEth: w.ride.eth,
+    paymaster: !!PAYMASTER_URL,
     clipUsd: bridge.rails.clipUsd,
+    budgetUsd: bridge.budgetUsd,
+    minBuy: minBuy.min,
+    ticker: tickerOf(stock),
     priceReady: !!bridge.feed.market && bridge.feed.market.name === asset,
     armed: bridge.armed,
   });
@@ -70,7 +82,7 @@ export function useRideFlow({
   );
 
   const go = useCallback(() => {
-    if (gate.action === "connect") return void w.connect();
+    if (gate.action === "signin") return void w.signIn();
     if (gate.action === "money") {
       setSheet(false);
       return onMoney();
@@ -99,7 +111,7 @@ export function useRideFlow({
     onRoad(true);
   }, [qa, onRoad]);
 
-  return { sheet, open, close: () => setSheet(false), gate, go, pending, qa, goQa, stock: asset as Stock };
+  return { sheet, open, close: () => setSheet(false), gate, go, pending, qa, goQa, stock: asset as Stock, minBuy };
 }
 
 export type RideFlow = ReturnType<typeof useRideFlow>;

@@ -79,10 +79,24 @@ export function me(): { id: string; name: string } {
 }
 
 /** The connected wallet, lowercased, or null. */
+/** The rider's Cup identity: the signed-in Base Account, else the other wallet. */
 export function ownerWallet(): string | null {
   try {
-    const o = localStorage.getItem("br-owner");
+    const b = localStorage.getItem("br-base");
+    const base = b ? (JSON.parse(b) as { owner?: string }).owner : null;
+    const o = base ?? localStorage.getItem("br-owner");
     return o && /^0x[0-9a-fA-F]{40}$/.test(o) ? o.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The Base Account's ride account (Sub Account), which sends the ride's trades. */
+export function rideAccountWallet(): string | null {
+  try {
+    const b = localStorage.getItem("br-base");
+    const sub = b ? (JSON.parse(b) as { sub?: string | null }).sub : null;
+    return sub && /^0x[0-9a-fA-F]{40}$/.test(sub) ? sub.toLowerCase() : null;
   } catch {
     return null;
   }
@@ -200,7 +214,7 @@ export type CrewResult = { ok: true } | { ok: false; error: string };
 
 async function sharedCrew(body: { action: "create" | "join" | "leave"; name?: string; code?: string }): Promise<CrewResult> {
   const owner = ownerWallet();
-  if (!owner) return { ok: false, error: "Connect your wallet first: your crew follows your wallet." };
+  if (!owner) return { ok: false, error: "Sign in with Base first: your crew follows your Base Account." };
   try {
     await postCrew(owner, { ...body, riderName: me().name });
     if (body.action !== "leave") write(K_INVITE, null);

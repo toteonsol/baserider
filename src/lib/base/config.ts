@@ -23,6 +23,20 @@ export const DEFAULT_STOCK: Stock = "TSLAc";
 
 /** Most USDC one buy can spend, in dollars. */
 export const MAX_BUY_USD = 50;
+/** Size of each buy: default and floor, in dollars (the cap is MAX_BUY_USD). */
+export const DEFAULT_CLIP_USD = 2;
+export const MIN_CLIP_USD = 1;
+/** Ride budget: the most new USDC one ride may take from the rider's Base
+ *  Account through its spend permission. Capped at the size cap. */
+export const DEFAULT_BUDGET_USD = 10;
+export const MIN_BUDGET_USD = 2;
+export const MAX_BUDGET_USD = MAX_BUY_USD;
+
+/** Coinbase's Spend Permission Manager on Base (github.com/coinbase/spend-permissions). */
+export const SPEND_PERMISSION_MANAGER = "0xf85210B21cC50302F477BA56686d2019dC9b67Ad" as const;
+/** Optional ERC-7677 paymaster (for example a CDP Paymaster URL). With one,
+ *  the ride account's gas is sponsored; without one, it pays a few cents of ETH. */
+export const PAYMASTER_URL = process.env.NEXT_PUBLIC_BASE_PAYMASTER_URL || "";
 /** Slippage sent with every quote, and the most the app will ever accept. */
 export const SLIPPAGE = 0.005;
 export const MAX_SLIPPAGE = 0.01;

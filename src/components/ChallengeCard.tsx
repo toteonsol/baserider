@@ -81,9 +81,9 @@ export function ChallengeBanner({
         </>
       ) : (
         <>
-          <p className="mt-1 text-[12px] text-flat">Every ride is live, from your own wallet on Base.</p>
+          <p className="mt-1 text-[12px] text-flat">Every ride is live, from your own Base Account.</p>
           <button onClick={onConnect} className="gp-btn gp-btn-primary display mt-3 border-2 border-[#0052FF] bg-[#0052FF] px-4 py-2 text-[12px] font-black uppercase tracking-wide text-white">
-            Connect your wallet to take the challenge
+            Sign in with Base to take the challenge
           </button>
         </>
       )}

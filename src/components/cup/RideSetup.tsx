@@ -1,7 +1,9 @@
 "use client";
 /**
- * RIDE SETUP · pick the stock, set when it sells itself, check the lights,
- * ride live. One sheet between "Ride a stock" and the road.
+ * RIDE SETUP · pick the stock, set when it sells itself and the budget,
+ * check the lights, "Approve and ride". One sheet between "Ride a stock" and
+ * the road: the only Base Account approval of the ride happens here, so the
+ * ride itself has no popups.
  */
 import { STOCK_NAMES, isStock } from "@/lib/base/config";
 import type { LiveBridge } from "@/lib/ride/useLiveBridge";
@@ -10,6 +12,9 @@ import type { Challenge } from "@/lib/game/challenge";
 import { usePools, tickerOf } from "@/lib/usePools";
 import { setupLine, railLevels, fmtPx } from "@/lib/cup/rails";
 import { RAIL_LIMITS } from "@/lib/ride/engine";
+import { budgetLine } from "@/lib/ride/budget";
+import { NO_POPUPS_LINE, needsGasTopUp } from "@/lib/cup/gate";
+import { MAX_BUDGET_USD, MIN_BUDGET_USD, MIN_CLIP_USD, PAYMASTER_URL } from "@/lib/base/config";
 import { useCup } from "@/lib/cup/useCup";
 import { useDialog, dialogProps } from "@/lib/useDialog";
 import { usd } from "@/lib/fmt";
@@ -27,12 +32,23 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
   const g = flow.gate;
   const w = bridge.wallet;
   const dare = challenge && challenge.stock === stock ? challenge : null;
+  const gasOk = PAYMASTER_URL ? true : w.ride.eth == null ? null : !needsGasTopUp({ paymaster: false, rideEth: w.ride.eth }) || (w.eth ?? 0) >= 0.0002;
   const lights: [string, boolean | null][] = [
     ["Region", bridge.region.checked ? !bridge.region.blocked : null],
-    ["Wallet", !!w.owner],
-    [`USDC ${usd(r.clipUsd, 0)}+`, w.owner ? (w.usdc == null ? null : w.usdc >= r.clipUsd) : false],
-    ["ETH for gas", w.owner ? (w.eth == null ? null : w.eth >= 0.00005) : false],
+    ["Base Account", w.canRide],
+    [`USDC ${usd(r.clipUsd, 0)}+`, w.canRide ? (w.usdc == null ? null : w.usdc >= r.clipUsd) : false],
+    [PAYMASTER_URL ? "Gas sponsored" : "Gas", w.canRide ? gasOk : false],
   ];
+  const mb = flow.minBuy;
+  const step = bridge.armStep;
+  const stepLine =
+    step === "gas"
+      ? "Approve the gas top-up in Base Account (sent once to your ride account)"
+      : step === "permission"
+        ? `Approve your ${usd(bridge.budgetUsd, 0)} ride budget in Base Account`
+        : step === "register"
+          ? "Setting up your ride account, no popup"
+          : null;
 
   return (
     <div ref={dlg} {...dialogProps("Ride setup")} className="fixed inset-0 z-[82] flex items-end justify-center bg-ink/90 backdrop-blur-md sm:items-center sm:p-4" onClick={flow.close}>
@@ -44,7 +60,7 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
         <div className="h-[3px] w-full bg-[#0052FF]" aria-hidden />
         <div className="flex items-start justify-between gap-3 px-5 pt-4">
           <div>
-            <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-[#4d8bff]">Live ride · your own wallet</div>
+            <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-[#4d8bff]">Live ride · Base Account</div>
             <h2 className="display mt-1 text-[24px] font-black uppercase leading-none text-bone">Ride a stock</h2>
           </div>
           <button onClick={flow.close} className="display border-2 border-steel px-3 py-1.5 text-[11px] font-bold uppercase text-flat hover:text-bone">
@@ -103,19 +119,43 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
           <div className="mt-3 grid gap-3 min-[560px]:grid-cols-3">
             <Slider label="Take profit" v={r.takePct} min={0} max={10} step={0.5} fmt={(x) => (x ? `+${x}%` : "off")} on={(x) => set("takePct", x)} off={bridge.armed} />
             <Slider label="Stop" v={r.stopPct} min={1} max={10} step={0.5} fmt={(x) => `${x}% down`} on={(x) => set("stopPct", x)} off={bridge.armed} />
-            <Slider label="Size of each buy" v={r.clipUsd} min={1} max={RAIL_LIMITS.clipUsdMax} step={1} fmt={(x) => usd(x, 0)} on={(x) => set("clipUsd", x)} off={bridge.armed} />
           </div>
           <p className="mt-2 text-[11.5px] leading-snug text-flat">
             Max loss {usd(r.lossLimitUsd, 0)}, ride length {r.durationSec / 60} min.{" "}
             <button onClick={onTrade} className="font-bold text-[#4d8bff] underline underline-offset-2">
               Change in Trade
             </button>
-            . The rails ask your wallet to sell; nothing sells unless you confirm. They work while this page is open.
+            . The rails sell by themselves, with no popups, while this page is open.
           </p>
         </Step>
 
-        {/* 3 · the lights and the go */}
-        <Step n={3} title="Ride live">
+        {/* 3 · the money */}
+        <Step n={3} title="Ride budget">
+          <div className="grid gap-3 min-[560px]:grid-cols-2">
+            <Slider label="Size of each buy" v={r.clipUsd} min={MIN_CLIP_USD} max={RAIL_LIMITS.clipUsdMax} step={1} fmt={(x) => usd(x, 0)} on={(x) => set("clipUsd", x)} off={bridge.armed} />
+            <Slider label="Ride budget" v={bridge.budgetUsd} min={MIN_BUDGET_USD} max={MAX_BUDGET_USD} step={1} fmt={(x) => usd(x, 0)} on={bridge.setBudget} off={bridge.armed} />
+          </div>
+          <p className="mt-2 text-[13.5px] font-bold leading-snug text-bone" data-testid="setup-budget">
+            {budgetLine(bridge.budgetUsd, r.clipUsd)}
+          </p>
+          <p className="mt-1 text-[11.5px] leading-snug text-flat">
+            The budget is the most this ride can take from your Base Account. A sell puts its USDC back into the ride, so the budget only shrinks by what the ride
+            loses or pays in costs. It ends when the ride ends.
+          </p>
+          <p className="font-telemetry mt-1.5 text-[11.5px] text-flat" data-testid="setup-minbuy">
+            {mb.checking
+              ? `Checking the smallest fair ${t} buy right now…`
+              : mb.min != null
+                ? `Smallest buy on ${t} right now: ${usd(mb.min, 0)}${r.clipUsd < mb.min ? `. Raise the size of each buy to ${usd(mb.min, 0)}.` : "."}`
+                : mb.note || `Buys start at ${usd(MIN_CLIP_USD, 0)}.`}
+          </p>
+        </Step>
+
+        {/* 4 · the lights and the go */}
+        <Step n={4} title="Approve and ride">
+          <p className="mb-2 text-[13px] font-bold leading-snug text-bone" data-testid="setup-nopopups">
+            {NO_POPUPS_LINE}
+          </p>
           <div className="grid grid-cols-2 gap-1.5 min-[560px]:grid-cols-4" data-testid="setup-lights">
             {lights.map(([k, ok]) => (
               <div key={k} className={`flex items-center gap-2 border-2 px-2.5 py-1.5 text-[12px] font-bold ${ok ? "border-[#0052FF]/70 text-bone" : "border-steel text-flat"}`}>
@@ -128,11 +168,22 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
           <div className={`mt-3 border-2 p-3 ${g.kind === "blocked" ? "border-blood/70" : g.kind === "ready" ? "border-[#0052FF]" : "border-steel"}`} data-testid="setup-gate">
             <div className="display text-[14px] font-black uppercase text-bone">{g.title}</div>
             <p className="mt-1 text-[12.5px] leading-snug text-flat">{g.line}</p>
+            {stepLine && (
+              <p className="mt-1.5 flex items-center gap-2 text-[12px] font-bold text-bone" data-testid="setup-step">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[#4d8bff]" aria-hidden />
+                {stepLine}
+              </p>
+            )}
             {(w.error || bridge.armError) && <p className="mt-1.5 text-[12px] text-blood">{bridge.armError || w.error}</p>}
           </div>
           <p className="mt-2 text-[11.5px] leading-snug text-flat">
             Your lane is your position: right holds {t}, centre and left hold cash. Spot only, no short. Trades can lose money and every swap has costs. Not for US users.
           </p>
+          {(g.kind === "signin" || g.kind === "needs-base") && (
+            <p className="mt-1.5 text-[11.5px] leading-snug text-flat" data-testid="setup-other-wallet">
+              Using Rabby or MetaMask? Use it in Money to fund your Base Account or withdraw. Riding needs Base Account.
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2 pb-5">
             {g.cta && (
               <button
@@ -141,7 +192,7 @@ export function RideSetup({ flow, bridge, challenge, onTrade }: { flow: RideFlow
                 className="gp-btn gp-btn-primary display flex-1 border-2 border-[#0052FF] bg-[#0052FF] px-5 py-3.5 text-[13px] font-black uppercase tracking-wide text-white disabled:opacity-50"
                 data-testid="setup-go"
               >
-                {flow.pending ? "Opening your ride" : g.kind === "ready" ? `Ride ${t} live` : g.cta}
+                {flow.pending ? "Approving in Base Account" : g.cta}
               </button>
             )}
             {flow.qa && (

@@ -27,7 +27,7 @@ export function CupHero({ gate, onRide, onRideStock, onPoints }: { gate: Gate; o
         Win prizes paid in stock. Bring your friends.
       </p>
       <p className="mx-auto mt-2 max-w-[480px] text-center text-[13px] leading-relaxed text-flat min-[900px]:max-w-[600px] min-[900px]:text-[14.5px]">
-        Every ride is a real trade from your own wallet on Base: your lane is your position in the stock. Every live trade earns Cup points.
+        Every ride is a real trade from your own Base Account: sign in once, set a budget, then ride with no popups. Your lane is your position in the stock. Every live trade earns Cup points.
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         <button
@@ -98,7 +98,7 @@ export function CupHero({ gate, onRide, onRideStock, onPoints }: { gate: Gate; o
 /** Four steps, the whole product. */
 export function HowItWorks({ connected, onConnect, onRide, onCrew }: { connected: boolean; onConnect: () => void; onRide: () => void; onCrew: () => void }) {
   const steps: [string, string][] = [
-    ["Connect your wallet", "Your own wallet with a little USDC and ETH on Base. The app never holds your keys or funds."],
+    ["Sign in with Base", "Sign in once, set a budget, then ride with no popups. Your lane trades within that budget. The app never holds your keys or funds."],
     ["Ride a stock", "Pick TSLA, GOOGL, MSTR or NFLX. Your lane is your real position: right holds the stock, centre and left hold cash."],
     ["Earn Cup points on every live trade", "Points for every dollar traded, a live bonus and a bonus per trade. Climb the weekly board."],
     ["Bring your crew", "Start a crew with a short code. Crew points are everyone's points added up. Dare friends on the same stock."],
@@ -122,7 +122,7 @@ export function HowItWorks({ connected, onConnect, onRide, onCrew }: { connected
       <div className="flex flex-wrap gap-2 border-t-2 border-steel px-4 py-3">
         {!connected ? (
           <button onClick={onConnect} className="gp-btn display border-2 border-[#0052FF] bg-[#0052FF] px-4 py-2 text-[12px] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85">
-            Connect wallet
+            Sign in with Base
           </button>
         ) : (
           <button onClick={onRide} className="gp-btn display border-2 border-[#0052FF] bg-[#0052FF] px-4 py-2 text-[12px] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85">

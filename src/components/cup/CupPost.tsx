@@ -1,8 +1,9 @@
 "use client";
 /**
- * Putting a live ride on the shared Cup board: one wallet signature (EIP-191,
- * no gas, no money moves) and the ride's Base tx hashes. The server checks
- * every swap on Base before it counts.
+ * Putting a live ride on the shared Cup board: one Base Account signature
+ * (EIP-191, no gas, no money moves), the ride's Base tx hashes and the ride
+ * account that sent them. The server checks every swap on Base, and that the
+ * ride account belongs to the Base Account, before it counts.
  *
  *   useCupPost   the result screen: files the ride and asks for the signature once
  *   PendingPosts the Cup panel: this week's rides still waiting for a signature
@@ -10,7 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addressUrl, isStock } from "@/lib/base/config";
-import { CUP_SHARED, ownerWallet, postQueued, queueRide, type PostState } from "@/lib/cup/store";
+import { CUP_SHARED, ownerWallet, postQueued, queueRide, rideAccountWallet, type PostState } from "@/lib/cup/store";
 import { SIGN_RIDE_LINE, type PendingRide } from "@/lib/cup/shared";
 import { tickerOf } from "@/lib/usePools";
 
@@ -55,7 +56,8 @@ export function useCupPost(r: {
     started.current = true;
     const owner = ownerWallet();
     if (!owner || !isStock(r.stock)) return;
-    const item = queueRide({ owner, stock: r.stock, txHashes: r.txHashes, clientPoints: Math.max(0, Math.round(r.clientPoints)), dare: r.dare });
+    const sub = rideAccountWallet();
+    const item = queueRide({ owner, ...(sub ? { sub } : {}), stock: r.stock, txHashes: r.txHashes, clientPoints: Math.max(0, Math.round(r.clientPoints)), dare: r.dare });
     if (!item) return;
     setId(item.id);
     void post(item.id);

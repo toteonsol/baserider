@@ -4,9 +4,10 @@
  * bring your friends.
  *
  * The shell: Home is the Weekly Stock Cup; Trade, Money, Learn and You sit
- * beside it. Every ride is live from the rider's own wallet: "Ride a stock"
- * opens the ride setup (useRideFlow), which connects, checks the region and
- * funds, sets the rails, arms the live bridge and opens the road. The logic
+ * beside it. Every ride is live from the rider's own Base Account: "Ride a
+ * stock" opens the ride setup (useRideFlow), which signs in with Base, checks
+ * the region and funds, sets the rails and the budget, takes the one
+ * up-front approval ("Approve and ride") and opens the road. The logic
  * lives in hooks (useLiveBridge, useRideFlow, useCup, useIncomingLinks); this
  * file only places screens.
  */
@@ -125,6 +126,8 @@ export function Game() {
             mid: bridge.feed.mid,
             flow: bridge.feed.flow,
             qa: qaRide,
+            account: qaRide ? qaBudget(bridge.budgetUsd, bridge.rails.clipUsd, qa.state) : bridge.account,
+            close: qaRide ? null : bridge.close,
             onRideAgain: rideAgain,
           }}
         />
@@ -192,13 +195,13 @@ export function Game() {
                     connected={!!wallet.owner}
                     blocked={flow.gate.kind === "blocked"}
                     onRide={() => openRide(links.challenge!.stock)}
-                    onConnect={() => (wallet.hasWallet ? void wallet.connect() : openRide(links.challenge!.stock))}
+                    onConnect={() => void wallet.signIn()}
                   />
                 </div>
               )}
               <CupHero gate={flow.gate} onRide={() => openRide()} onRideStock={(s) => openRide(s)} onPoints={() => setPoints(true)} />
               <CupPanel onPoints={() => setPoints(true)} onRide={() => openRide()} />
-              <HowItWorks connected={!!wallet.owner} onConnect={() => (wallet.hasWallet ? void wallet.connect() : flow.open())} onRide={() => openRide()} onCrew={toCrew} />
+              <HowItWorks connected={wallet.canRide} onConnect={() => void wallet.signIn()} onRide={() => openRide()} onCrew={toCrew} />
               <div ref={crewRef} className="scroll-mt-4">
                 <CrewPanel onRide={() => openRide()} />
               </div>
@@ -247,15 +250,15 @@ export function Game() {
   );
 }
 
-/** Connect wallet, then short address and USDC on Base · top right on every screen */
+/** Sign in with Base, then short address and USDC on Base · top right on every screen */
 function WalletButton({ onMoney, compact = false }: { onMoney: () => void; compact?: boolean }) {
   const w = useWallet();
-  if (w.owner) {
+  if (w.owner && w.kind === "base") {
     return (
       <button
         onClick={onMoney}
         className={`display flex items-center whitespace-nowrap border-2 border-[#0052FF] bg-[#0052FF]/10 font-bold uppercase text-bone hover:bg-[#0052FF]/25 ${compact ? "gap-1.5 px-2 py-1.5 text-[10px]" : "gap-2 px-2.5 py-1.5 text-[11px]"}`}
-        title="your wallet on Base"
+        title="your Base Account"
         data-testid="wallet-button"
       >
         <span className="h-2 w-2 rounded-full bg-[#4d8bff]" />
@@ -266,14 +269,28 @@ function WalletButton({ onMoney, compact = false }: { onMoney: () => void; compa
   }
   return (
     <button
-      onClick={() => (w.hasWallet ? void w.connect() : onMoney())}
+      onClick={() => void w.signIn()}
       disabled={!!w.busy}
-      className="display flex items-center gap-2 whitespace-nowrap border-2 border-[#0052FF] bg-[#0052FF] px-3 py-1.5 text-[11px] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85 disabled:opacity-60"
+      className={`display flex items-center whitespace-nowrap border-2 border-[#0052FF] bg-[#0052FF] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85 disabled:opacity-60 ${compact ? "gap-1.5 px-2 py-1.5 text-[10px]" : "gap-2 px-3 py-1.5 text-[11px]"}`}
+      title={w.kind === "injected" ? "riding needs Base Account; your other wallet stays connected for funding" : "sign in with your Base Account"}
       data-testid="wallet-button"
     >
-      {w.busy ? "connecting" : "Connect wallet"}
+      <BaseSquare />
+      {w.busy === "signing in" ? "Waiting for Base Account" : "Sign in with Base"}
     </button>
   );
+}
+
+/** the Base square mark, white on the button's blue */
+function BaseSquare() {
+  return <span aria-hidden className="inline-block h-3 w-3 shrink-0 rounded-[2px] bg-white" />;
+}
+
+/** The QA paper ride's budget chip: the same arithmetic as a live ride, on paper fills. */
+function qaBudget(budget: number, clip: number, s: { size: number; realized: number; fees: number } | null) {
+  if (!s) return { budget, left: budget };
+  const spent = (s.size ? clip : 0) - Math.min(0, s.realized - s.fees);
+  return { budget, left: Math.max(0, budget - spent) };
 }
 
 /** the night light behind the hero */

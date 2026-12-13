@@ -69,8 +69,8 @@ function Crew() {
           <p className="mt-1 text-[12.5px] leading-snug text-flat">Crew points are the sum of every member&apos;s Cup points this week. Start one and share the code, or join with a friend&apos;s.</p>
           {CUP_SHARED && (
             <p className="mt-1 text-[11.5px] leading-snug text-flat-dim" data-testid="crew-sign-note">
-              {needWallet ? "Connect your wallet first: your crew follows your wallet. " : ""}
-              Starting, joining or leaving asks your wallet for one signature. No gas, no money moves. Once you score with a crew, you ride with it until Monday.
+              {needWallet ? "Sign in with Base first: your crew follows your Base Account. " : ""}
+              Starting, joining or leaving asks for one signature. No gas, no money moves. Once you score with a crew, you ride with it until Monday.
             </p>
           )}
           {inv && (

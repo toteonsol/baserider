@@ -36,6 +36,7 @@ import { cupPointsFor } from "@/lib/cup/points";
 import { awardDare } from "@/lib/cup/store";
 import { RideResult } from "./cup/RideResult";
 import { RideHud } from "./cup/RideHud";
+import type { RideClose } from "@/lib/ride/rideAccount";
 
 /** Career-volume clubs · crossing one mid-ride is a celebrated moment. */
 import { CLUBS, fmtClub } from "@/lib/game/clubs";
@@ -385,6 +386,10 @@ export interface RideFeed {
   mid: number;
   flow: number;
   qa?: boolean;
+  /** the live ride's budget: what it may still take from the Base Account */
+  account?: { budget: number; left: number } | null;
+  /** after the ride: the ride account sends everything home and revokes its permission */
+  close?: RideClose | null;
   onRideAgain: () => void;
 }
 
@@ -536,7 +541,7 @@ function DisarmPill({ onStop }: { onStop: () => void }) {
           ? "border border-blood bg-blood/20 text-blood"
           : "bg-[#0052FF] text-white"
       }`}
-      title="end the ride · your wallet is asked to sell what this ride holds"
+      title="end the ride · the ride sells what it holds, no popup"
     >
       {confirm ? "Tap again: sell and end" : "● Live · end ride"}
     </button>
@@ -2111,8 +2116,8 @@ export default function ThreeRide({
       const live = armedRef.current;
       doPop(
         l === 1
-          ? `→ ${LANE_WORD[1]}${live ? " · selling, check your wallet…" : ""}`
-          : `→ ${LANE_WORD[l]}${live ? " · check your wallet…" : ""}`,
+          ? `→ ${LANE_WORD[1]}${live ? " · selling on Base…" : ""}`
+          : `→ ${LANE_WORD[l]}${live ? " · swapping on Base…" : ""}`,
         LANE_COLOR[l]);
     };
 
@@ -3769,6 +3774,7 @@ export default function ThreeRide({
             ghostM={hud.ghost}
             challenge={challenge}
             qa={!!ride?.qa}
+            account={ride?.account ?? null}
           />
         </div>
         <div className="ml-[52px] flex gap-1.5 tracking-widest min-[640px]:ml-0">
@@ -4152,7 +4158,7 @@ export default function ThreeRide({
           <div className="w-full max-w-[360px] border-2 border-steel bg-ink-soft p-5 text-center">
             <div className="display text-[18px] font-black uppercase text-bone">Closing your ride</div>
             <p className="mt-2 text-[12.5px] leading-snug text-flat">
-              {ride?.state?.size ? `Selling your ${rideTicker()}. Confirm the sell in your wallet.` : "Wrapping up your last swap."} Your result shows when it lands.
+              {ride?.state?.size ? `Selling your ${rideTicker()} on Base, no popup.` : "Wrapping up your last swap."} Your result shows when it lands.
             </p>
             <button onClick={finalize} className="mt-4 w-full border-2 border-steel py-2 text-[11.5px] font-bold uppercase text-flat hover:text-bone">
               Show my result now
@@ -4170,6 +4176,7 @@ export default function ThreeRide({
           challenge={challenge}
           dareBonus={dareBonus}
           qa={!!ride?.qa}
+          close={ride?.close ?? null}
           onRideAgain={() => (ride ? ride.onRideAgain() : onExit())}
           onDone={onExit}
         />
@@ -4185,8 +4192,8 @@ export default function ThreeRide({
             )}
             <div className="text-lg font-extrabold text-bone">Your lane is your trade.</div>
             <div className="mt-1 text-[11.5px] leading-snug text-flat">
-              Right lane holds the stock. Centre and left hold cash: spot only, no short. Each swap waits for your wallet, and pause or
-              exit asks you to sell what the ride bought.
+              Right lane holds the stock. Centre and left hold cash: spot only, no short. Every swap goes through with no popups, within
+              your ride budget, and exit sells what the ride bought.
             </div>
             <div className="mx-auto mt-3 flex justify-center gap-2">
               <span className="w-24 rounded-md border border-sky bg-sky/20 py-2 text-[12px] font-bold text-sky">
@@ -4217,7 +4224,7 @@ export default function ThreeRide({
                 pushing. Drive with them for ride score.
               </li>
               <li>
-                Crash? You spin out to <b className="text-bone">FLAT</b> and your wallet is asked to sell.
+                Crash? You spin out to <b className="text-bone">FLAT</b> and the ride sells what it holds.
               </li>
             </ul>
             <button

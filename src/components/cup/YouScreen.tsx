@@ -29,7 +29,7 @@ export function YouScreen({ owner, onRide, onPoints }: { owner: string | null; o
                 ? cup.shared
                   ? `Rider name from your wallet ${owner.slice(0, 6)}...${owner.slice(-4)}. The Cup board shows this short address with a BaseScan link, so anyone can check your trades.`
                   : `Rider name from your wallet ${owner.slice(0, 6)}...${owner.slice(-4)}. Your address is never shown on a board.`
-                : "Connect your wallet to ride. Your rider name follows your wallet."}
+                : "Sign in with Base to ride. Your rider name follows your Base Account."}
             </div>
           </div>
           <div className="flex gap-2">

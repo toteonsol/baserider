@@ -2,7 +2,7 @@
 
 **Drive the market. Ride it on Base.**
 
-A racing, surfing and rhythm game on live tokenized stock prices. Practice is free and needs no wallet. Live, the right lane buys a small capped amount of a Coinbase tokenized stock (TSLAc, GOOGLc, MSTRc, NFLXc) with USDC, and the centre or left lane sells it back. Spot only, no short. Your own browser wallet confirms every approval and swap.
+A racing, surfing and rhythm game on live tokenized stock prices. Practice is free and needs no wallet. Live, the right lane buys a small capped amount of a Coinbase tokenized stock (TSLAc, GOOGLc, MSTRc, NFLXc) with USDC, and the centre or left lane sells it back. Spot only, no short. Riders sign in with Base (Base Account, `@base-org/account`). Before each ride they approve one USDC spend permission, limited to the ride budget and the ride window, for the Base Account's Sub Account (the ride account). During the ride that Sub Account sends each lane's swap (budget pull, exact approval and LI.FI swap in one simulated batch) with no popups. After the ride everything goes home to the Base Account and the permission is revoked. Other browser wallets can fund and withdraw, but cannot ride.
 
 - **Live app:** https://base-rider-iota.vercel.app
 - **Quest:** Base Stocks Maxxing (Programmable Stock Markets)

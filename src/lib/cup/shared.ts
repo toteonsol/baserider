@@ -3,7 +3,7 @@
  * (NEXT_PUBLIC_GAME_API, relay/cup.mjs in the monadrider repo).
  *
  *   GET  /api/cup/nonce?wallet&action   a one-time message to sign
- *   POST /api/cup/ride                  a ride's tx hashes, signed
+ *   POST /api/cup/ride                  a ride's tx hashes and ride account, signed
  *   GET  /api/cup/board?stock&wallet    this week's riders and crews
  *   POST /api/cup/crew                  create, join, leave, signed
  *
@@ -104,6 +104,8 @@ export interface PendingRide {
   id: string;
   wk: string;
   owner: string;
+  /** the Base Account's ride account (Sub Account) that sent the trades */
+  sub?: string;
   stock: Stock;
   txHashes: string[];
   clientPoints: number;
@@ -148,8 +150,10 @@ export async function fetchBoards(owner: string | null, limit = 50): Promise<Ser
 /** One personal_sign of the server's nonce message, from the rider's own wallet. */
 export async function signCup(owner: string, action: "ride" | "crew"): Promise<{ nonce: string; signature: string }> {
   const n = await fetch(`${CUP_API}/api/cup/nonce?wallet=${owner.toLowerCase()}&action=${action}`, { cache: "no-store" }).then((r) => json<{ nonce: string; message: string }>(r));
-  const provider = (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
-  if (!provider) throw new Error("No browser wallet found.");
+  // the Base Account signs when the rider signed in with Base, else the other wallet
+  const { providerFor } = await import("@/lib/wallet/base");
+  const provider = providerFor(owner) as unknown as { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } | null;
+  if (!provider) throw new Error("Sign in with Base first.");
   // personal_sign takes the message as hex of its UTF-8 bytes
   const hex = "0x" + Array.from(new TextEncoder().encode(n.message), (b) => b.toString(16).padStart(2, "0")).join("");
   const signature = (await provider.request({ method: "personal_sign", params: [hex, owner] })) as string;
@@ -170,7 +174,7 @@ export async function postRide(p: PendingRide, riderName: string, crew: string |
   const r = await fetch(`${CUP_API}/api/cup/ride`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ wallet: p.owner, riderName, crew: crew ?? undefined, stock: p.stock, txHashes: p.txHashes, clientPoints: p.clientPoints, dare: p.dare, ...sig }),
+    body: JSON.stringify({ wallet: p.owner, subAccount: p.sub, riderName, crew: crew ?? undefined, stock: p.stock, txHashes: p.txHashes, clientPoints: p.clientPoints, dare: p.dare, ...sig }),
   });
   return json<RidePostResult>(r);
 }

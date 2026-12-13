@@ -70,7 +70,7 @@ export function explainError(e: unknown): { message: string; hint?: string } {
     return { message: "The Base RPC did not answer cleanly.", hint: "That's a network hiccup, not your wallet. Check the balance above (it refreshes), then tap again if nothing moved." };
   if (/insufficient funds|gas/i.test(m)) return { message: "Not enough ETH on Base to pay gas.", hint: "Add a little ETH on Base to this wallet, then try again." };
   if (/exceeds balance|transfer amount/i.test(m)) return { message: "Not enough of that token in the wallet.", hint: "Lower the amount, or tap Max." };
-  if (/SESSION_ENDED|session/i.test(m)) return { message: "The wallet is locked.", hint: "Connect your wallet again in Money." };
+  if (/SESSION_ENDED|session/i.test(m)) return { message: "The wallet is locked.", hint: "Sign in again in Money." };
   if (/reverted/i.test(m)) return { message: "The transaction was refused onchain.", hint: m };
   if (/timeout|timed out/i.test(m)) return { message: "Base did not confirm in time.", hint: "It may still land: check your balance in a moment before retrying." };
   return { message: m };

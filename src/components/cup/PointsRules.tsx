@@ -10,7 +10,7 @@ export function PointsRules({ compact = false }: { compact?: boolean }) {
       <div className="border-2 border-[#0052FF] bg-[#0052FF]/10 px-4 py-3">
         <div className="display text-[13px] font-black uppercase tracking-wide text-bone">Only live rides score</div>
         <p className="mt-1 text-[12.5px] leading-snug text-flat">
-          Every ride trades from your own wallet with USDC on Base. Cup points start with your first confirmed swap. A ride with no
+          Every ride trades from your own Base Account with USDC on Base. Cup points start with your first confirmed swap. A ride with no
           trade scores 0.
         </p>
       </div>

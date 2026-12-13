@@ -488,8 +488,8 @@ export default function PulseRide({
       const live = armedRef.current;
       doPop(
         l === 1
-          ? `→ ${LANE_WORD[1]}${live ? " · selling, check your wallet…" : ""}`
-          : `→ ${LANE_WORD[l]}${live ? " · check your wallet…" : ""}`,
+          ? `→ ${LANE_WORD[1]}${live ? " · selling on Base…" : ""}`
+          : `→ ${LANE_WORD[l]}${live ? " · swapping on Base…" : ""}`,
         LANE_COLOR[l]);
     };
 
@@ -1231,7 +1231,7 @@ export default function PulseRide({
                 phases through one · movements: GROOVE → STAIRS → DOUBLES → STORM → BREAK
               </li>
               <li>
-                3 strikes = set over. Live, your wallet is asked to sell.
+                3 strikes = set over. Live, the ride sells what it holds.
               </li>
             </ul>
             <button

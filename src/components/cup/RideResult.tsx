@@ -20,6 +20,8 @@ import { shareCard } from "@/lib/share";
 import { TxLink } from "../TxLink";
 import { ChallengeCard } from "../ChallengeCard";
 import { CupPostBlock, useCupPost } from "./CupPost";
+import type { RideClose } from "@/lib/ride/rideAccount";
+import { STOCK_DECIMALS } from "@/lib/base/config";
 
 const END: Record<string, string> = {
   rider: "You ended the ride",
@@ -36,6 +38,7 @@ export function RideResult({
   challenge,
   dareBonus,
   qa,
+  close,
   onRideAgain,
   onDone,
 }: {
@@ -46,6 +49,8 @@ export function RideResult({
   challenge: Challenge | null;
   dareBonus: boolean;
   qa: boolean;
+  /** the ride account sending everything home and revoking the permission */
+  close?: RideClose | null;
   onRideAgain: () => void;
   onDone: () => void;
 }) {
@@ -149,7 +154,7 @@ export function RideResult({
                       )}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-flat">
-                      <span>Closed by: <b className="text-bone">{x.exit != null ? x.reason : holding ? "Selling, confirm in your wallet" : closeReason(undefined)}</b></span>
+                      <span>Closed by: <b className="text-bone">{x.exit != null ? x.reason : holding ? "Sell did not go through, sent home" : closeReason(undefined)}</b></span>
                       {x.buyTx && (
                         <span>
                           buy <TxLink hash={x.buyTx} label="BaseScan" />
@@ -172,6 +177,8 @@ export function RideResult({
               </div>
             )}
           </div>
+
+          {close && <RideAccountBlock c={close} />}
 
           {/* 4 · the market car */}
           {ghost && (
@@ -228,3 +235,36 @@ export function RideResult({
 
 /** green up, red down, plain at zero (a cent either way rounds to zero) */
 const tone = (v: number) => (v >= 0.005 ? "text-chart" : v <= -0.005 ? "text-blood" : "text-bone");
+
+const hhmm = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/** Where the ride's money went after the ride, and what happened to the spend permission. */
+function RideAccountBlock({ c }: { c: RideClose }) {
+  return (
+    <div className="mt-4 border-l-2 border-[#0052FF] pl-3" data-testid="result-account">
+      <div className="display text-[10.5px] font-bold uppercase tracking-[0.14em] text-flat">Your ride account</div>
+      {c.status === "closing" ? (
+        <p className="mt-0.5 text-[12.5px] text-bone">Sending what is left home to your Base Account, no popup…</p>
+      ) : c.status === "failed" ? (
+        <p className="mt-0.5 text-[12.5px] leading-snug text-bone">
+          What is left could not be sent home yet ({c.error}). It is still yours, in your ride account: move it home in Money. The ride&apos;s spend permission ends by itself at{" "}
+          {hhmm(c.endsAt)}.
+        </p>
+      ) : (
+        <>
+          <p className="mt-0.5 text-[12.5px] leading-snug text-bone">
+            {c.usdc > 0 ? `${usd(c.usdc)} USDC went home to your Base Account` : "Nothing was left in the ride account"}
+            {c.stocks.length > 0 &&
+              `, plus ${c.stocks.map((x) => `${(Number(x.units) / 10 ** STOCK_DECIMALS).toLocaleString("en-US", { maximumFractionDigits: 6 })} ${x.stock}`).join(", ")} (the last sell did not go through: sell it in Money)`}
+            . {c.tx && <TxLink hash={c.tx} label="BaseScan" />}
+          </p>
+          <p className="mt-0.5 text-[11.5px] leading-snug text-flat">
+            {c.revoked
+              ? "The ride's spend permission is revoked: this ride cannot take anything more from your Base Account."
+              : `The ride's spend permission ends by itself at ${hhmm(c.endsAt)}. After that this ride cannot take anything more from your Base Account.`}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

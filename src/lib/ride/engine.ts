@@ -7,9 +7,10 @@
  *
  * The player (or Passenger) only sets a TARGET. The engine moves toward it one
  * swap at a time behind the rails: size cap, a minimum gap between swaps, a
- * stop, a take-profit, a max loss and a timer. Live, every swap waits for the
- * rider's own wallet, so a rail can only ASK to sell. If a sell is declined the
- * engine stops asking until the rider acts again, and the stock stays theirs.
+ * stop, a take-profit, a max loss and a timer. Live, the ride account sends
+ * each swap with no popup inside the ride's budget. A buy that fails leaves
+ * the car flat; a sell that fails is not retried by the rails until the rider
+ * acts again, and the ride's end sends whatever is left home to the rider.
  *
  * Executors are swappable: PaperExecutor fills at the live price for practice,
  * BaseExecutor swaps on Base.
@@ -61,7 +62,7 @@ export interface Rails {
 }
 
 export const DEFAULT_RAILS: Rails = {
-  clipUsd: 5,
+  clipUsd: 2,
   stopPct: 2,
   takePct: 0,
   lossLimitUsd: 2,

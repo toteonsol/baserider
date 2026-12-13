@@ -1,14 +1,25 @@
 "use client";
 /**
- * One spot swap, signed by the rider's own wallet:
- *   quote (server, region checked) → checks → exact approval if needed →
- *   simulate → send → read what actually moved from the receipt.
+ * Spot swaps on Base through LI.FI. Two senders, the same checks:
+ *
+ *   swapFromRideAccount  a live ride: the Base Account's ride account (Sub
+ *                        Account) sends one atomic batch with no popup:
+ *                        [pull the USDC this buy still needs through the ride's
+ *                        spend permission] + [exact approval if needed] + swap
+ *   swap                 Money: a wallet the rider confirms (sell leftovers)
+ *
+ * Both: quote (server, region checked) → quote checks → price check against
+ * the live pool → exact approval only → simulate → send → read what actually
+ * moved from the receipt.
  */
 import { encodeFunctionData, erc20Abi, formatUnits, parseEventLogs, type Address, type Hex, type TransactionReceipt } from "viem";
-import { LIFI_DIAMOND, MAX_PRICE_GAP, STOCKS, STOCK_DECIMALS, USDC, USDC_DECIMALS, type Stock } from "./config";
+import { LIFI_DIAMOND, MAX_PRICE_GAP, MIN_CLIP_USD, STOCKS, STOCK_DECIMALS, USDC, USDC_DECIMALS, type Stock } from "./config";
 import { checkQuote, type Quote, type QuoteReq } from "./quote";
 import { fetchPools } from "./market";
-import { publicClient, walletFor } from "@/lib/wallet/base";
+import { balanceOf, publicClient, walletFor } from "@/lib/wallet/base";
+import { sendRideCalls, type Call } from "@/lib/wallet/baseAccount";
+import { netMoved, nextBuyUnits, pullFor } from "@/lib/ride/budget";
+import { permissionLeft, pullCalls, type RideGrant } from "@/lib/ride/rideAccount";
 
 export async function getQuote(q: QuoteReq): Promise<Quote> {
   const p = new URLSearchParams({ side: q.side, stock: q.stock, amount: q.amount.toString(), from: q.from });
@@ -18,17 +29,25 @@ export async function getQuote(q: QuoteReq): Promise<Quote> {
   return checkQuote(body as Quote, q);
 }
 
-/** What `owner` gained (or paid) of `token` in this transaction. */
-function moved(receipt: TransactionReceipt, token: string, owner: string): bigint {
-  const me = owner.toLowerCase();
-  let net = BigInt(0);
-  for (const l of parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs })) {
-    if (l.address.toLowerCase() !== token.toLowerCase()) continue;
-    if (l.args.to.toLowerCase() === me) net += l.args.value;
-    if (l.args.from.toLowerCase() === me) net -= l.args.value;
-  }
-  return net;
+/** How far a quote's price is from the live pool's, as a fraction (worse is positive). */
+export async function priceGap(q: Quote, req: QuoteReq): Promise<number> {
+  const pool = (await fetchPools())[req.stock];
+  if (!pool) throw new Error("No live pool price to check the quote against. Nothing was sent.");
+  const buy = req.side === "buy";
+  const inUnits = Number(formatUnits(req.amount, buy ? USDC_DECIMALS : STOCK_DECIMALS));
+  const outUnits = Number(formatUnits(BigInt(q.estimate.toAmount), buy ? STOCK_DECIMALS : USDC_DECIMALS));
+  const px = buy ? inUnits / outUnits : outUnits / inUnits;
+  return buy ? px / pool.mid - 1 : 1 - px / pool.mid;
 }
+
+async function priceCheck(q: Quote, req: QuoteReq) {
+  const gap = await priceGap(q, req);
+  if (!(gap <= MAX_PRICE_GAP)) throw new Error(`Quote refused: ${(gap * 100).toFixed(1)}% worse than the pool price. Nothing was sent.`);
+}
+
+/** Transfers in a receipt, as plain rows. */
+const transfers = (receipt: TransactionReceipt) =>
+  parseEventLogs({ abi: erc20Abi, eventName: "Transfer", logs: receipt.logs }).map((l) => ({ token: l.address, from: l.args.from, to: l.args.to, value: l.args.value }));
 
 export interface SwapResult {
   hash: Hex;
@@ -40,25 +59,34 @@ export interface SwapResult {
   px: number;
   /** LI.FI's gas estimate in dollars */
   gasUsd: number;
+  /** USDC pulled from the Base Account through the ride's permission (ride account only) */
+  pulled?: bigint;
 }
 
+function readResult(receipt: TransactionReceipt, hash: Hex, stock: Stock, self: string[], quote: Quote): SwapResult {
+  const t = transfers(receipt);
+  const stockMoved = netMoved(t, STOCKS[stock], self);
+  const usdcMoved = netMoved(t, USDC, self);
+  const stockUnits = stockMoved < BigInt(0) ? -stockMoved : stockMoved;
+  const usd = Math.abs(Number(formatUnits(usdcMoved, USDC_DECIMALS)));
+  if (stockUnits === BigInt(0) || !usd) throw new Error(`The swap confirmed but its amounts could not be read. Check it on BaseScan: ${hash}`);
+  return {
+    hash,
+    stockUnits,
+    usd,
+    px: usd / Number(formatUnits(stockUnits, STOCK_DECIMALS)),
+    gasUsd: (quote.estimate.gasCosts ?? []).reduce((a, g) => a + (Number(g.amountUSD) || 0), 0),
+  };
+}
+
+/** A wallet the rider confirms: approval (exact), then the swap. Used by Money. */
 export async function swap(side: "buy" | "sell", stock: Stock, amount: bigint, owner: Address): Promise<SwapResult> {
   const req: QuoteReq = { side, stock, amount, from: owner };
   const sellToken = (side === "buy" ? USDC : STOCKS[stock]) as Address;
   const wallet = await walletFor(owner);
 
-  const priceCheck = async (q: Quote) => {
-    const pool = (await fetchPools())[stock];
-    if (!pool) throw new Error("No live pool price to check the quote against. Nothing was sent.");
-    const inUnits = Number(formatUnits(amount, side === "buy" ? USDC_DECIMALS : STOCK_DECIMALS));
-    const outUnits = Number(formatUnits(BigInt(q.estimate.toAmount), side === "buy" ? STOCK_DECIMALS : USDC_DECIMALS));
-    const px = side === "buy" ? inUnits / outUnits : outUnits / inUnits;
-    const gap = side === "buy" ? px / pool.mid - 1 : 1 - px / pool.mid;
-    if (!(gap <= MAX_PRICE_GAP)) throw new Error(`Quote refused: ${(gap * 100).toFixed(1)}% worse than the pool price. Nothing was sent.`);
-  };
-
   let quote = await getQuote(req);
-  await priceCheck(quote);
+  await priceCheck(quote, req);
 
   const allowance = await publicClient.readContract({ address: sellToken, abi: erc20Abi, functionName: "allowance", args: [owner, LIFI_DIAMOND] });
   if (allowance < amount) {
@@ -68,7 +96,7 @@ export async function swap(side: "buy" | "sell", stock: Stock, amount: bigint, o
     const ok = await publicClient.waitForTransactionReceipt({ hash: approveHash });
     if (ok.status !== "success") throw new Error("The approval failed on chain. No swap was sent.");
     quote = await getQuote(req); // prices move while an approval confirms
-    await priceCheck(quote);
+    await priceCheck(quote, req);
   }
 
   const t = quote.transactionRequest;
@@ -82,17 +110,56 @@ export async function swap(side: "buy" | "sell", stock: Stock, amount: bigint, o
   const hash = await wallet.sendTransaction({ ...tx, gas: t.gasLimit ? BigInt(t.gasLimit) : undefined });
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("The swap reverted on chain. Only gas was spent.");
+  return readResult(receipt, hash, stock, [owner], quote);
+}
 
-  const stockMoved = moved(receipt, STOCKS[stock], owner);
-  const usdcMoved = moved(receipt, USDC, owner);
-  const stockUnits = stockMoved < BigInt(0) ? -stockMoved : stockMoved;
-  const usd = Math.abs(Number(formatUnits(usdcMoved, USDC_DECIMALS)));
-  if (stockUnits === BigInt(0) || !usd) throw new Error(`The swap confirmed but its amounts could not be read. Check it on BaseScan: ${hash}`);
-  return {
-    hash,
-    stockUnits,
-    usd,
-    px: usd / Number(formatUnits(stockUnits, STOCK_DECIMALS)),
-    gasUsd: (quote.estimate.gasCosts ?? []).reduce((a, g) => a + (Number(g.amountUSD) || 0), 0),
-  };
+/**
+ * A live ride's swap, sent by the ride account with no popup.
+ *   buy   `amount` USDC, pulling from the Base Account only what the ride
+ *         account lacks, within what the permission still allows
+ *   sell  `amount` stock units
+ * Every check the wallet path has stays: quote checks, the price check,
+ * exact approval, the size cap (checkQuote), and a simulation of the whole
+ * batch before anything is sent.
+ */
+export async function swapFromRideAccount(side: "buy" | "sell", stock: Stock, amount: bigint, g: RideGrant): Promise<SwapResult> {
+  const sub = g.sub;
+  const calls: Call[] = [];
+  let pulled = BigInt(0);
+  if (side === "buy") {
+    const have = await balanceOf(USDC, sub);
+    if (pullFor(amount, have) > BigInt(0)) {
+      const left = await permissionLeft(g);
+      const n = nextBuyUnits(amount, have, left, BigInt(MIN_CLIP_USD) * BigInt(10 ** USDC_DECIMALS));
+      if (n === null) throw new Error(`Ride budget used up: $${Number(formatUnits(have + left, USDC_DECIMALS)).toFixed(2)} left, under the $${MIN_CLIP_USD} floor.`);
+      amount = n; // the last buy of a budget is what is left
+      pulled = pullFor(amount, have);
+      if (pulled > BigInt(0)) calls.push(...(await pullCalls(g, pulled)));
+    }
+  }
+  const req: QuoteReq = { side, stock, amount, from: sub };
+  const sellToken = (side === "buy" ? USDC : STOCKS[stock]) as Address;
+  const quote = await getQuote(req);
+  await priceCheck(quote, req);
+
+  const allowance = await publicClient.readContract({ address: sellToken, abi: erc20Abi, functionName: "allowance", args: [sub, LIFI_DIAMOND] });
+  if (allowance < amount) calls.push({ to: sellToken, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [LIFI_DIAMOND, amount] }) }); // exact, never unlimited
+  const t = quote.transactionRequest;
+  calls.push({ to: t.to as Address, data: t.data as Hex, value: BigInt(0) });
+
+  // the whole batch, as the ride account, before anything is sent
+  let fails = false;
+  try {
+    const sim = await publicClient.simulateCalls({ account: sub, calls: calls.map((c) => ({ to: c.to, data: c.data, value: c.value ?? BigInt(0) })) });
+    fails = sim.results.some((r) => r.status !== "success");
+  } catch {
+    fails = true;
+  }
+  if (fails) throw new Error("This swap would fail on chain right now (budget, price move, or a token restriction). Nothing was sent.");
+
+  const hash = await sendRideCalls(sub, calls);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 60_000 });
+  if (receipt.status !== "success") throw new Error("The swap reverted on chain. Only gas was spent.");
+  // the pull is the rider moving their own USDC (Base Account to ride account): it nets out
+  return { ...readResult(receipt, hash, stock, [sub, g.owner], quote), pulled };
 }
