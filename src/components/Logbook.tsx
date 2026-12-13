@@ -1,6 +1,6 @@
 "use client";
 /**
- * The logbook: rides, practice runs and manual sells, kept in this browser.
+ * The logbook: live rides, rides with no trade, and manual sells, kept in this browser.
  */
 import { useEffect, useMemo, useState } from "react";
 import { loadActivity, type Activity, type Route } from "@/lib/activity";
@@ -17,14 +17,14 @@ type Filter = "all" | "live" | "practice" | "spot";
 const FILTERS: [Filter, string][] = [
   ["all", "All"],
   ["live", "Live rides"],
-  ["practice", "Practice"],
+  ["practice", "No trade"],
   ["spot", "Manual sells"],
 ];
 
 const ROUTE: Record<Route, { label: string; cls: string }> = {
   passkey: { label: "Base · your wallet", cls: "border-papaya text-papaya" },
   apikey: { label: "other wallet", cls: "border-sky text-sky" },
-  practice: { label: "practice", cls: "border-steel text-flat" },
+  practice: { label: "no trade", cls: "border-steel text-flat" },
 };
 
 const REASON: Record<string, string> = {
@@ -191,9 +191,9 @@ function Entry({ r, open, onToggle, verifiedTx }: { r: Row; open: boolean; onTog
     sub = `${x.trades} round trips · ${usd(x.volume, 0)} volume · ${clock(x.endedAt - x.startedAt)}`;
   } else if (r.kind === "practice") {
     icon = "○";
-    title = `Practice · ${r.rec.mode === "3d" ? "RIDE" : r.rec.mode === "surf" ? "SURFER" : r.rec.mode === "pulse" ? "PULSE" : r.rec.mode}`;
-    right = { v: `${r.rec.points.toLocaleString()} pts`, tone: "text-amber" };
-    sub = `${usd(r.rec.sim.volume, 0)} would-be volume · ${r.rec.sim.crashes} crashes`;
+    title = `Ride · ${r.rec.asset ? r.rec.asset.replace(/c$/, "") : "no stock recorded"}`;
+    right = { v: "0 Cup pts", tone: "text-flat" };
+    sub = `no swap confirmed · ${r.rec.sim.crashes} crashes`;
   } else if (r.kind === "swap") {
     icon = "⇄";
     title = r.title;
@@ -253,7 +253,7 @@ function Entry({ r, open, onToggle, verifiedTx }: { r: Row; open: boolean; onTog
               </div>
             </>
           )}
-          {r.kind === "practice" && <p className="text-flat">Practice: no money moved. Practice points cap at 150 a ride.</p>}
+          {r.kind === "practice" && <p className="text-flat">No swap confirmed on this ride, so no money moved and it scored 0 Cup points.</p>}
           {"txs" in r &&
             r.txs.map((t) => (
               <div key={t.hash} className="flex justify-between gap-2">

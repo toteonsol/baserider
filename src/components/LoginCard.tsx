@@ -18,7 +18,7 @@ export function LoginCard({ compact = false }: { compact?: boolean }) {
           </button>
         ) : (
           <p className="border-2 border-steel px-3 py-3 text-sm text-flat">
-            No browser wallet found here. Open this page in a browser with an Ethereum wallet that supports Base. Practice needs no wallet.
+            No browser wallet found here. Open this page in a browser with a wallet that supports Base, such as Coinbase Wallet. Every ride trades from your own wallet.
           </p>
         )}
       </div>

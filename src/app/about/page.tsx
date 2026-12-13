@@ -1,18 +1,26 @@
 import type { Metadata } from "next";
 import { Roadmap } from "@/components/Roadmap";
+import { PointsRules } from "@/components/cup/PointsRules";
 import { addressUrl, LIFI_DIAMOND, MAX_BUY_USD, STOCKS, USDC } from "@/lib/base/config";
 
 export const metadata: Metadata = {
   title: "How it works · BASE RIDER",
-  description: "A driving game on live tokenized stock prices. Practice free; live, the lanes are small spot swaps on Base.",
+  description:
+    "Ride tokenized stocks on Base, climb the Weekly Stock Cup, bring your crew. Every ride is a small, capped spot trade signed by your own wallet. Only live rides score.",
 };
 
+const STEPS = [
+  { k: "Connect your wallet", v: "Your own browser wallet on Base, with a little USDC to trade and a little ETH for gas. The app never holds a key or your funds." },
+  { k: "Ride a stock", v: "Pick TSLA, GOOGL, MSTR or NFLX. Your lane is your real position: right holds the stock, centre and left hold cash." },
+  { k: "Earn Cup points on every live trade", v: "Every live trade earns Cup points. The Weekly Stock Cup resets every Monday at 00:00 UTC." },
+  { k: "Bring your crew", v: "Start or join a crew with a short code. Crew points are the sum of the members' Cup points this week." },
+];
+
 const FLOW = [
-  { k: "Wallet", v: "Connect your own browser wallet on Base, holding a little USDC and ETH." },
   { k: "Lane change", v: "Right buys a capped amount of the stock. Centre and left sell it back. There is no short." },
   { k: "Quote", v: "The app asks LI.FI for a route and refuses it if the router, tokens, amount or slippage are off." },
   { k: "Sign", v: "Your wallet approves the exact amount, then confirms the swap." },
-  { k: "Receipt", v: "Each swap links to its transaction on BaseScan." },
+  { k: "Receipt", v: "Each swap links to its transaction on BaseScan, on your result and in your logbook." },
 ];
 
 const NOTES = [
@@ -26,21 +34,62 @@ export default function About() {
   return (
     <main className="mx-auto max-w-3xl px-4 pb-16 pt-[calc(24px+var(--safe-top))]">
       <a href="/" className="label hover:text-lavender">
-        ← Back to Base Rider
+        Back to Base Rider
       </a>
       <h1 className="font-display mt-4 text-4xl font-bold leading-tight sm:text-5xl">
-        Race real stocks
+        Ride stocks.
         <br />
-        <span className="br-grad">on Base.</span>
+        <span className="br-grad">Climb the weekly board.</span>
       </h1>
       <p className="mt-4 max-w-2xl text-lg leading-relaxed text-lavender/90">
-        Base Rider is a driving game on live tokenized stocks: TSLA, GOOGL, MSTR and NFLX, as TSLAc, GOOGLc, MSTRc and NFLXc on Base.
-        The stock&apos;s live pool draws the road. Riding needs no wallet. Dare a friend to beat your score on the same stock, right now.
-        When you are ready, go live with your own wallet: the right lane buys the stock with USDC, and centre or left sells it back.
+        Base Rider is a driving game on live tokenized stocks: TSLA, GOOGL, MSTR and NFLX, as TSLAc, GOOGLc, MSTRc and NFLXc on Base. The
+        stock&apos;s live pool draws the road, and every ride is a real trade from your own wallet. Every live trade earns Cup points on the
+        Weekly Stock Cup, and prizes will be paid in tokenized stock once the prize pool starts. Bring your friends.
       </p>
 
+      <Section title="How it works">
+        <ol className="grid gap-2 sm:grid-cols-2">
+          {STEPS.map((f, i) => (
+            <li key={f.k} className="card px-4 py-3">
+              <div className="num text-xs text-papaya">0{i + 1}</div>
+              <div className="font-display mt-1 font-bold">{f.k}</div>
+              <p className="mt-1 text-sm text-lavender/80">{f.v}</p>
+            </li>
+          ))}
+        </ol>
+      </Section>
+
+      <Section title="Cup points">
+        <PointsRules />
+      </Section>
+
+      <Section title="The Weekly Stock Cup">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Card k="The board" v="One board for all stocks and one per stock. It resets every Monday at 00:00 UTC, with a live countdown on the home screen." />
+          <Card k="Prize pool starts soon" v="Prizes will be paid in tokenized stock, funded by a small fee on live trades. That fee is not switched on yet, so there is no prize pool and no amount to show." />
+          <Card k="Free to enter" v="Nobody stakes against anyone. You trade your own stock with your own wallet; the Cup only keeps score." />
+          <Card k="Where the board lives today" v="On your device: your own live rides, plus the crewmates whose crew card you opened, as of that card. A shared board for every rider comes later." />
+        </div>
+      </Section>
+
+      <Section title="Rails on every ride">
+        <ul className="card space-y-1.5 px-5 py-4 text-sm text-lavender/90">
+          <li>Take profit and stop: you set them before every ride, for example sell if the stock rises 2% or falls 1.5% from your buy price. On the road they are two gates, green and red, that move with the real price.</li>
+          <li>Size cap: no buy can spend more than ${MAX_BUY_USD}.</li>
+          <li>Max loss and timer: the ride ends and asks your wallet to sell.</li>
+          <li>Slippage: quotes ask for 0.5% and anything over 1% is refused, as is a price 3% worse than the pool.</li>
+          <li>Approvals: exactly the amount of one swap, never unlimited.</li>
+          <li>Only the ride&apos;s own stock: what you held before is left alone, unless you press Sell all in Money.</li>
+          <li>The rails work only while the page is open. If you decline a sell or close the tab, the stock stays in your wallet.</li>
+        </ul>
+        <p className="mt-2 text-sm text-lavender/70">
+          This is a game on a real market. Trades can lose money, every swap has costs, and a past move says nothing about the next one. Nothing
+          here is advice or a promise of returns.
+        </p>
+      </Section>
+
       <Section title="One lane change, end to end">
-        <ol className="grid gap-2 sm:grid-cols-5">
+        <ol className="grid gap-2 sm:grid-cols-4">
           {FLOW.map((f, i) => (
             <li key={f.k} className="card px-4 py-3">
               <div className="num text-xs text-papaya">0{i + 1}</div>
@@ -49,6 +98,14 @@ export default function About() {
             </li>
           ))}
         </ol>
+      </Section>
+
+      <Section title="Race the market">
+        <p className="card px-5 py-4 text-sm text-lavender/90">
+          Every ride has a market car: a blue ghost that follows the stock&apos;s real price during your ride. It speeds up while the stock is
+          above its price at your start and slows below it. Stay ahead of it. Nobody to dare? You always race the market, the board and your own
+          best ride on each stock.
+        </p>
       </Section>
 
       <Section title="Good to know">
@@ -60,29 +117,7 @@ export default function About() {
             </div>
           ))}
         </div>
-      </Section>
-
-      <Section title="Three worlds, one engine">
-        <div className="grid gap-2 sm:grid-cols-3">
-          <Card k="Ride" v="The 3D night drive. Red trucks are sellers pushing; green cars gather where buyers push." />
-          <Card k="Surfer" v="Carve the live price swell. The lip buys, the line and trough hold cash." />
-          <Card k="Pulse" v="The rhythm tunnel. Its tempo follows the pool's live flow." />
-        </div>
-        <p className="mt-2 text-sm text-lavender/80">Passenger mode steers from the pool's price and flow. Live, you still confirm every swap.</p>
-      </Section>
-
-      <Section title="Rails on every ride">
-        <ul className="card space-y-1.5 px-5 py-4 text-sm text-lavender/90">
-          <li>· Size cap: no buy can spend more than ${MAX_BUY_USD}.</li>
-          <li>· Slippage: quotes ask for 0.5% and anything over 1% is refused, as is a price 3% worse than the pool.</li>
-          <li>· Approvals: exactly the amount of one swap, never unlimited.</li>
-          <li>· Stop, take profit, max loss and timer: they ask your wallet to sell. They work only while the page is open.</li>
-          <li>· Only the ride's own stock: what you held before is left alone, unless you press Sell all in Money.</li>
-          <li>· If you decline a sell or close the tab, the stock stays in your wallet.</li>
-        </ul>
-        <p className="mt-2 text-sm text-lavender/70">
-          This is a game on a real market. Trades can lose money, every swap has costs, and nothing here is advice or a promise of returns.
-        </p>
+        <p className="mt-2 text-sm text-lavender/80">Surfer and Pulse, two more worlds on the same engine, are coming soon.</p>
       </Section>
 
       <Roadmap />
@@ -109,8 +144,8 @@ export default function About() {
       </Section>
 
       <p className="mt-8 text-xs leading-relaxed text-mute">
-        Base Rider is an independent project, not affiliated with or endorsed by Base or Coinbase. Live trading is not available to users
-        in the United States. Tokenized stocks are limited to eligible jurisdictions; checking that you are eligible is on you.
+        Base Rider is an independent project, not affiliated with or endorsed by Base or Coinbase. Live riding is not available to users in
+        the United States. Tokenized stocks are limited to eligible jurisdictions; checking that you are eligible is on you.
       </p>
     </main>
   );

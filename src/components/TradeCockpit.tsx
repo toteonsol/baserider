@@ -25,7 +25,7 @@ export function TradeCockpit({
   bridge: LiveBridge;
   asset: string;
   setAsset: (a: string) => void;
-  /** open the world picker (armed or not) */
+  /** open the ride setup, or the ride itself when live */
   onRide: () => void;
   onMoney: () => void;
 }) {
@@ -53,20 +53,17 @@ export function TradeCockpit({
     { ok: b.ready.usdc, t: `USDC ≥ ${usd(r.clipUsd)}`, fix: "check wallet" },
   ];
 
-  async function goLive() {
-    await b.arm();
-    onRide();
-  }
 
   return (
     <div className="mx-auto grid w-full max-w-[1100px] gap-4 px-4 pb-28 pt-2 lg:grid-cols-[1fr_340px] lg:pb-8">
       <div className="space-y-4">
         <div>
-          <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">Go live · tokenized stocks on Base</div>
-          <h1 className="display mt-1 text-[26px] font-black uppercase leading-none text-bone min-[900px]:text-[34px]">Pick a stock. Go live.</h1>
+          <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">Trade · tokenized stocks on Base</div>
+          <h1 className="display mt-1 text-[26px] font-black uppercase leading-none text-bone min-[900px]:text-[34px]">Your stock, your rails.</h1>
           <p className="mt-2 text-[13px] text-flat">
-            Live, your lane trades: the right lane buys a small, capped amount of the stock with USDC on Base, centre and left sell it back.
-            This is spot trading, so there is no short. Your own wallet confirms every swap. Not available to US users.
+            Every ride trades: the right lane buys a small, capped amount of the stock with USDC on Base, centre and left sell it back.
+            Spot only, no short. Your own wallet confirms every swap. Set the size, the stop, the take profit, the max loss and the ride
+            length here. Not available to US users.
           </p>
         </div>
 
@@ -99,7 +96,7 @@ export function TradeCockpit({
               <div className="text-[11.5px] leading-snug text-flat">
                 {b.wallet.owner
                   ? `${b.wallet.owner.slice(0, 6)}…${b.wallet.owner.slice(-4)} · ${b.wallet.usdc == null ? "reading" : usd(b.wallet.usdc)} USDC on Base`
-                  : "not connected · riding needs no wallet"}
+                  : "not connected · connect to ride"}
               </div>
             </div>
             <button
@@ -167,21 +164,17 @@ export function TradeCockpit({
                 </button>
               ))}
             </div>
-            {b.region.checked && b.region.blocked && <p className="mt-3 text-[12.5px] text-blood">Live trading is not available in your region. Practice is open to everyone.</p>}
+            {b.region.checked && b.region.blocked && <p className="mt-3 text-[12.5px] text-blood">Live riding isn&apos;t available in your region.</p>}
             {b.armError && <p className="mt-3 text-[12.5px] text-blood">{b.armError}</p>}
-            <div className="mt-4 grid gap-2 min-[560px]:grid-cols-2">
+            <div className="mt-4">
               <button
-                onClick={() => void goLive()}
-                disabled={!b.canArm}
-                className="gp-btn gp-btn-primary display border-2 border-papaya bg-papaya px-4 py-3.5 text-[13px] font-black uppercase tracking-wide text-bone disabled:opacity-40"
+                onClick={onRide}
+                className="gp-btn gp-btn-primary display w-full border-2 border-[#0052FF] bg-[#0052FF] px-4 py-3.5 text-[13px] font-black uppercase tracking-wide text-white"
               >
-                ● go live · pick a world
-              </button>
-              <button onClick={onRide} className="gp-btn display border-2 border-steel px-4 py-3.5 text-[12px] font-bold uppercase tracking-wide text-flat hover:border-papaya hover:text-papaya">
-                ▶ ride first, no wallet
+                Ride {asset.replace(/c$/, "")} live
               </button>
             </div>
-            <p className="mt-3 text-[11px] text-flat-dim">Live trading is not available to users in the United States.</p>
+            <p className="mt-3 text-[11px] text-flat-dim">Live riding is not available to users in the United States.</p>
           </div>
         ) : (
           <div className="border-2 border-chart bg-ink-soft">
@@ -215,10 +208,10 @@ export function TradeCockpit({
             </div>
             <div className="grid grid-cols-2 gap-2 p-4 pt-0">
               <button onClick={onRide} className="gp-btn gp-btn-primary display border-2 border-papaya bg-papaya px-4 py-3 text-[12px] font-black uppercase text-bone">
-                ▶ back into a world
+                Back to your ride
               </button>
               <button onClick={() => void b.disarm()} className="gp-btn display border-2 border-blood px-4 py-3 text-[12px] font-black uppercase text-blood">
-                sell + stop
+                Sell and stop
               </button>
             </div>
           </div>

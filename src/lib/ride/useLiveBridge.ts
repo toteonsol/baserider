@@ -89,7 +89,7 @@ export function useLiveBridge(asset: string) {
   /** Arm: build the engine and publish the refs the worlds call. */
   const arm = useCallback(async () => {
     setArmError("");
-    if (region.blocked) return setArmError("Live trading is not available in your region. Practice is open to everyone.");
+    if (region.blocked) return setArmError("Live riding isn't available in your region.");
     const m = feedRef.current.market;
     if (!m || !isStock(m.name)) return setArmError("Waiting for the live pool price.");
     if (!wallet.owner) return setArmError("Connect your wallet in Money first.");

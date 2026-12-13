@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 export async function GET(req: Request) {
-  if (regionOf(req).blocked) return reply({ error: "Live trading is not available in your region. Practice is open to everyone." }, 451);
+  if (regionOf(req).blocked) return reply({ error: "Live riding isn't available in your region." }, 451);
   const p = new URL(req.url).searchParams;
   const side = p.get("side");
   const stock = p.get("stock") ?? "";

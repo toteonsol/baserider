@@ -28,9 +28,9 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "BASE RIDER · drive tokenized stocks on Base",
+  title: "BASE RIDER · ride stocks, climb the weekly board",
   description:
-    "A racing, surfing and rhythm game on live tokenized stock prices. Free practice with no wallet; live, small capped spot swaps signed by your own wallet.",
+    "Ride tokenized stocks on Base, climb the Weekly Stock Cup, win prizes paid in stock. Bring your friends. Every ride is a small, capped spot trade signed by your own wallet. Not for US users.",
   applicationName: "Base Rider",
   appleWebApp: { capable: true, title: "Base Rider", statusBarStyle: "black-translucent" },
   icons: { icon: "/icons/192", apple: "/icons/180" },
