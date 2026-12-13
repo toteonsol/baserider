@@ -99,7 +99,7 @@ export function CupHero({ gate, onRide, onRideStock, onPoints }: { gate: Gate; o
 export function HowItWorks({ connected, onConnect, onRide, onCrew }: { connected: boolean; onConnect: () => void; onRide: () => void; onCrew: () => void }) {
   const steps: [string, string][] = [
     ["Sign in with Base", "Sign in once, set a budget, then ride with no popups. Your lane trades within that budget. The app never holds your keys or funds."],
-    ["Ride a stock", "Pick TSLA, GOOGL, MSTR or NFLX. Your lane is your real position: right holds the stock, centre and left hold cash."],
+    ["Ride a stock", "Pick TSLA, GOOGL, MSTR or NFLX. Right lane: HOLD the stock. Left two lanes: CASH. Red cars only cost points, never trades."],
     ["Earn Cup points on every live trade", "Points for every dollar traded, a live bonus and a bonus per trade. Climb the weekly board."],
     ["Bring your crew", "Start a crew with a short code. Crew points are everyone's points added up. Dare friends on the same stock."],
   ];

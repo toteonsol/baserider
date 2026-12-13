@@ -61,7 +61,7 @@ export function TradeCockpit({
           <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">Trade · tokenized stocks on Base</div>
           <h1 className="display mt-1 text-[26px] font-black uppercase leading-none text-bone min-[900px]:text-[34px]">Your stock, your rails.</h1>
           <p className="mt-2 text-[13px] text-flat">
-            Every ride trades: the right lane buys a small, capped amount of the stock with USDC on Base, centre and left sell it back.
+            Every ride trades: moving into the right lane (HOLD) buys a small, capped amount of the stock with USDC on Base, moving into either left lane (CASH) sells it back.
             Spot only, no short. Sign in once, set a budget, then ride with no popups: your lane trades within that budget. Set the size,
             the stop, the take profit, the max loss and the ride length here. Not available to US users.
           </p>

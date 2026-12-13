@@ -1207,7 +1207,7 @@ export default function PulseRide({
             <div className="text-lg font-extrabold text-bone">The tempo is the tape.</div>
             <div className="mt-1 text-[12px] leading-snug text-flat">
               The tunnel&apos;s beat is <b className="text-bone">live market intensity</b>, calm
-              flow grooves slow, heavy flow races. Right buys, centre and left hold cash:
+              flow grooves slow, heavy flow races. Right buys, the left lanes hold cash:
             </div>
             <div className="mx-auto mt-3 flex justify-center gap-2">
               <span className="w-24 rounded-md border border-sky bg-sky/20 py-2 text-[12px] font-bold text-sky">

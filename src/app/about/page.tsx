@@ -13,15 +13,15 @@ export const metadata: Metadata = {
 const STEPS = [
   { k: "Sign in with Base", v: "Your Base Account, a passkey wallet, with a little USDC to trade and a little ETH for gas. The app never holds a key or your funds." },
   { k: "Set a budget", v: "Before each ride you approve one budget in Base Account, for example $10. It ends when the ride ends. Then you ride with no popups: your lane trades within that budget." },
-  { k: "Ride a stock", v: "Pick TSLA, GOOGL, MSTR or NFLX. Your lane is your real position: right holds the stock, centre and left hold cash." },
+  { k: "Ride a stock", v: "Pick TSLA, GOOGL, MSTR or NFLX. Two meanings only: the right lane is HOLD (you own the stock), the left two lanes are CASH." },
   { k: "Earn Cup points on every live trade", v: "Every live trade earns Cup points. The Weekly Stock Cup resets every Monday at 00:00 UTC." },
   { k: "Bring your crew", v: "Start or join a crew with a short code. Crew points are the sum of the members' Cup points this week." },
 ];
 
 const FLOW = [
-  { k: "Lane change", v: "Right buys a capped amount of the stock. Centre and left sell it back. There is no short." },
+  { k: "Lane change", v: "Moving into the right lane buys one buy size of the stock; staying there keeps holding. Moving into either left lane sells everything. Red cars never trade: hitting one only costs Cup points. There is no short." },
   { k: "Quote", v: "The app asks LI.FI for a route and refuses it if the router, tokens, amount or slippage are off." },
-  { k: "Send", v: "Your ride account sends one batch with no popup: it takes what the buy still needs from your budget, approves the exact amount and swaps. The batch is simulated first; if it would fail, nothing is sent and the car goes flat." },
+  { k: "Send", v: "Your ride account sends one batch with no popup: it takes what the buy still needs from your budget, approves the exact amount and swaps. The batch is simulated first; if it would fail, nothing is sent, the ride stays in cash and says why." },
   { k: "Receipt", v: "Each swap links to its transaction on BaseScan, on your result and in your logbook." },
 ];
 
@@ -93,7 +93,7 @@ export default function About() {
           <li>Approvals: exactly the amount of one swap, never unlimited.</li>
           <li>Only the ride&apos;s own stock: what you held before is left alone, unless you press Sell all in Money.</li>
           <li>The rails work only while the page is open. If a sell fails or you close the tab, the stock stays in your ride account, which is yours: Money moves it home.</li>
-          <li>A failed swap never hangs: nothing is sent, the car goes flat and one line says why.</li>
+          <li>A failed swap never hangs: nothing is sent, the screen says you are in cash and one line says why.</li>
         </ul>
         <p className="mt-2 text-sm text-lavender/70">
           This is a game on a real market. Trades can lose money, every swap has costs, and a past move says nothing about the next one. Nothing
