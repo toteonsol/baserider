@@ -9,6 +9,7 @@ import { STOCK_NAMES } from "@/lib/base/config";
 import { tickerOf } from "@/lib/usePools";
 import { fmtCountdown } from "@/lib/cup/week";
 import { useCup, useResetCountdown, type BoardKey } from "@/lib/cup/useCup";
+import { PendingPosts, WalletLink } from "./CupPost";
 
 export function CupPanel({ onPoints, onRide, limit = 5 }: { onPoints: () => void; onRide: () => void; limit?: number }) {
   const cup = useCup();
@@ -61,6 +62,8 @@ export function CupPanel({ onPoints, onRide, limit = 5 }: { onPoints: () => void
                   {r.name}
                   {r.you && <span className="ml-1.5 text-[11px] font-bold uppercase text-[#4d8bff]">you</span>}
                   {r.source === "card" && <span className="ml-1.5 text-[11px] font-normal text-flat-dim">from their crew card</span>}
+                  {r.wallet && <WalletLink wallet={r.wallet} className="ml-1.5" />}
+                  {r.trades != null && r.trades > 0 && <span className="ml-1.5 text-[11px] font-normal text-flat-dim">{r.trades} {r.trades === 1 ? "trade" : "trades"}</span>}
                 </span>
                 <span className="font-telemetry shrink-0 font-bold tabular-nums text-bone">{r.pts.toLocaleString("en-US")}</span>
               </li>
@@ -77,9 +80,14 @@ export function CupPanel({ onPoints, onRide, limit = 5 }: { onPoints: () => void
               <>No Cup points {key === "all" ? "" : `on ${tickerOf(key)} `}yet this week. Your first live trade puts you on the board.</>
             )}
           </p>
-          <p className="mt-1.5 text-[11px] leading-snug text-flat-dim">
-            {cup.shared ? "Every rider's live rides." : "Board on this device: you, plus crewmates whose crew card you opened, as of that card."}
+          <p className="mt-1.5 text-[11px] leading-snug text-flat-dim" data-testid="cup-board-label">
+            {cup.mode === "shared"
+              ? "Every rider's live rides this week. Each trade counts only after it checks out on Base, and every wallet opens on BaseScan."
+              : cup.mode === "loading"
+                ? "Reading the shared board."
+                : `${cup.unreachable ? "The shared board is not answering right now. " : ""}Board on this device: you, plus crewmates whose crew card you opened, as of that card.`}
           </p>
+          <PendingPosts pending={cup.pending} />
           <div className="mt-3 flex flex-wrap gap-2">
             <button onClick={onRide} className="gp-btn display border-2 border-[#0052FF] bg-[#0052FF] px-4 py-2 text-[12px] font-black uppercase tracking-wide text-white hover:bg-[#0052FF]/85">
               Ride a stock

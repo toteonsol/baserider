@@ -8,7 +8,9 @@ import { useState } from "react";
 import { STOCK_NAMES, type Stock } from "@/lib/base/config";
 import { tickerOf } from "@/lib/usePools";
 import { useCup } from "@/lib/cup/useCup";
-import { createCrew, dismissInvite, joinCrew, leaveCrew } from "@/lib/cup/store";
+import { CUP_SHARED, dismissInvite, enterCrew, exitCrew, startCrew, type CrewResult } from "@/lib/cup/store";
+import { SIGN_CREW_LINE } from "@/lib/cup/shared";
+import { WalletLink } from "./CupPost";
 import { CODE_LEN, normCode, validCrewCode, validCrewName } from "@/lib/cup/crew";
 import { buildChallengeUrl, postText } from "@/lib/game/challenge";
 import { myCode } from "@/lib/game/referral";
@@ -36,10 +38,23 @@ function Crew() {
   const [code, setCode] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const flash = (m: string) => {
+  const [busy, setBusy] = useState(false);
+  const flash = (m: string, ms = 2400) => {
     setNote(m);
-    setTimeout(() => setNote(null), 2400);
+    setTimeout(() => setNote(null), ms);
   };
+  /** one crew change; on the shared board it asks the wallet for one signature */
+  const act = async (fn: () => Promise<CrewResult>, ok?: () => void) => {
+    setBusy(true);
+    if (CUP_SHARED) setNote("Check your wallet: " + SIGN_CREW_LINE);
+    const r = await fn();
+    setBusy(false);
+    if (r.ok) {
+      setNote(null);
+      ok?.();
+    } else flash(r.error, 5000);
+  };
+  const needWallet = CUP_SHARED && !cup.me.wallet;
   const c = cup.crew;
   const inv = cup.invite;
   const cleanName = name.trim().replace(/\s+/g, " ");
@@ -52,13 +67,19 @@ function Crew() {
         <>
           <h3 className="display mt-1 text-[19px] font-black uppercase leading-tight text-bone">Ride as a crew</h3>
           <p className="mt-1 text-[12.5px] leading-snug text-flat">Crew points are the sum of every member&apos;s Cup points this week. Start one and share the code, or join with a friend&apos;s.</p>
+          {CUP_SHARED && (
+            <p className="mt-1 text-[11.5px] leading-snug text-flat-dim" data-testid="crew-sign-note">
+              {needWallet ? "Connect your wallet first: your crew follows your wallet. " : ""}
+              Starting, joining or leaving asks your wallet for one signature. No gas, no money moves. Once you score with a crew, you ride with it until Monday.
+            </p>
+          )}
           {inv && (
             <div className="mt-3 border-2 border-[#0052FF] bg-[#0052FF]/10 p-3" data-testid="crew-invite">
               <p className="text-[13px] font-bold leading-snug text-bone">
                 {inv.member.name} shared {inv.name}: {inv.total.toLocaleString("en-US")} Cup points this week, as of their card.
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button className={btnPrimary} onClick={() => joinCrew(inv.code)}>
+                <button className={btnPrimary} disabled={busy || needWallet} onClick={() => void act(() => enterCrew(inv.code))}>
                   Join {inv.name}
                 </button>
                 <button className={btnGhost} onClick={dismissInvite}>
@@ -71,8 +92,7 @@ function Crew() {
             className="mt-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (createCrew(cleanName)) setName("");
-              else flash("Use 1 to 24 letters, numbers, spaces, dots or dashes.");
+              void act(() => startCrew(cleanName), () => setName(""));
             }}
           >
             <label className="display text-[10.5px] font-bold uppercase tracking-[0.12em] text-flat" htmlFor="crew-name">
@@ -80,7 +100,7 @@ function Crew() {
             </label>
             <div className="mt-1 flex gap-2">
               <input id="crew-name" className={input} placeholder="Crew name" maxLength={24} value={name} onChange={(e) => setName(e.target.value)} />
-              <button className={btnPrimary} disabled={!validCrewName(cleanName)}>
+              <button className={btnPrimary} disabled={busy || needWallet || !validCrewName(cleanName)}>
                 Start
               </button>
             </div>
@@ -89,8 +109,8 @@ function Crew() {
             className="mt-3"
             onSubmit={(e) => {
               e.preventDefault();
-              if (joinCrew(cleanCode)) setCode("");
-              else flash(`A crew code is ${CODE_LEN} letters and numbers.`);
+              if (!validCrewCode(cleanCode)) return flash(`A crew code is ${CODE_LEN} letters and numbers.`);
+              void act(() => enterCrew(cleanCode), () => setCode(""));
             }}
           >
             <label className="display text-[10.5px] font-bold uppercase tracking-[0.12em] text-flat" htmlFor="crew-code">
@@ -106,7 +126,7 @@ function Crew() {
                 onChange={(e) => setCode(e.target.value)}
                 autoCapitalize="characters"
               />
-              <button className={btnGhost} disabled={!validCrewCode(cleanCode)}>
+              <button className={btnGhost} disabled={busy || needWallet || !validCrewCode(cleanCode)}>
                 Join
               </button>
             </div>
@@ -133,12 +153,20 @@ function Crew() {
                   <span className={m.you ? "font-bold text-bone" : "text-flat"}>
                     {m.name}
                     {m.you && <span className="ml-1.5 text-[11px] uppercase text-[#4d8bff]">you</span>}
+                    {m.wallet && <WalletLink wallet={m.wallet} className="ml-1.5" />}
                   </span>
                   <span className="font-telemetry tabular-nums text-bone">{m.pts.toLocaleString("en-US")}</span>
                 </li>
               ))}
             </ul>
-            {c.members.length === 1 && <p className="mt-2 text-[11.5px] leading-snug text-flat">Share your crew card. Crewmates show up here when they share theirs back.</p>}
+            {c.members.length === 1 && (
+              <p className="mt-2 text-[11.5px] leading-snug text-flat">
+                {cup.shared ? "Share the code. Crewmates show up here as soon as they join." : "Share your crew card. Crewmates show up here when they share theirs back."}
+              </p>
+            )}
+            {cup.shared && cup.crewLock === c.crew.code && (
+              <p className="mt-2 text-[11.5px] leading-snug text-flat-dim">You have Cup points with this crew this week, so you ride with it until Monday 00:00 UTC.</p>
+            )}
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -162,10 +190,11 @@ function Crew() {
             </button>
             <button
               className={`${btnGhost} ${leaving ? "!border-blood !text-blood" : ""}`}
+              disabled={busy}
               onClick={() => {
                 if (leaving) {
-                  leaveCrew();
                   setLeaving(false);
+                  void act(exitCrew);
                 } else {
                   setLeaving(true);
                   setTimeout(() => setLeaving(false), 3500);
@@ -193,6 +222,7 @@ function Crew() {
                   {x.name}
                   {x.mine && <span className="ml-1.5 text-[11px] uppercase text-[#4d8bff]">your crew</span>}
                   {x.asOfCard && <span className="ml-1.5 text-[11px] text-flat-dim">as of their card</span>}
+                  {x.members != null && <span className="ml-1.5 text-[11px] text-flat-dim">{x.members} {x.members === 1 ? "rider" : "riders"}</span>}
                 </span>
                 <span className="font-telemetry tabular-nums text-bone">{x.total.toLocaleString("en-US")}</span>
               </li>

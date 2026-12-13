@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Roadmap } from "@/components/Roadmap";
 import { PointsRules } from "@/components/cup/PointsRules";
 import { addressUrl, LIFI_DIAMOND, MAX_BUY_USD, STOCKS, USDC } from "@/lib/base/config";
+import { CUP_SHARED_CONFIGURED } from "@/lib/cup/shared";
 
 export const metadata: Metadata = {
   title: "How it works · BASE RIDER",
@@ -68,7 +69,14 @@ export default function About() {
           <Card k="The board" v="One board for all stocks and one per stock. It resets every Monday at 00:00 UTC, with a live countdown on the home screen." />
           <Card k="Prize pool starts soon" v="Prizes will be paid in tokenized stock, funded by a small fee on live trades. That fee is not switched on yet, so there is no prize pool and no amount to show." />
           <Card k="Free to enter" v="Nobody stakes against anyone. You trade your own stock with your own wallet; the Cup only keeps score." />
-          <Card k="Where the board lives today" v="On your device: your own live rides, plus the crewmates whose crew card you opened, as of that card. A shared board for every rider comes later." />
+          {CUP_SHARED_CONFIGURED ? (
+            <Card
+              k="One board for every rider"
+              v="Every rider's live rides land on one shared board. A trade counts only after the game server checks it on Base: a confirmed swap from the rider's own wallet through LI.FI, inside this Cup week, counted once. Each wallet on the board opens on BaseScan. Putting a ride on the board takes one wallet signature: no gas, no money moves."
+            />
+          ) : (
+            <Card k="Where the board lives today" v="On your device: your own live rides, plus the crewmates whose crew card you opened, as of that card. A shared board for every rider comes later." />
+          )}
         </div>
       </Section>
 

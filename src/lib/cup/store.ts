@@ -1,19 +1,17 @@
 "use client";
 /**
- * CUP STORE · where the board and crew data live in this build.
+ * CUP STORE · where the board and crew data live.
  *
- * LOCAL TO THIS DEVICE. Base Rider has no shared store yet: the game server
- * the app can talk to (NEXT_PUBLIC_GAME_API, the Monad edition's relay) has
- * no weekly windows, no per-stock board, no crews and cannot verify Base
- * swaps, and this repo has no database. So:
+ * SHARED when NEXT_PUBLIC_GAME_API is set (CUP_SHARED). The game server's Cup
+ * routes (relay/cup.mjs in the monadrider repo) keep one board and one crew
+ * board for every rider. A ride reaches it with its Base tx hashes and one
+ * wallet signature; the server checks each swap on Base and computes the Cup
+ * points itself. useCup reads the shared snapshot kept here.
  *
- *   · your Cup points come from your own ride log (live rides only)
- *   · crewmates reach your board when they share their crew card link, and
- *     their numbers are as of that card
- *   · dare wins are recorded here
- *
- * The screens say "on this device" wherever that matters. A shared board
- * replaces `readCupData` with a server read; nothing else changes.
+ * LOCAL only as the fallback: when no server is set, or it cannot be reached,
+ * the board is this device's (your own ride log, plus crewmates whose crew
+ * card you opened, as of that card) and the screens say so. Rides that could
+ * not post wait in a queue for this week and post when you sign.
  */
 import { listRides, type RideRecord } from "@/lib/game/rideLog";
 import { myCode, riderIdFor } from "@/lib/game/referral";
@@ -22,8 +20,11 @@ import { isStock, type Stock } from "@/lib/base/config";
 import type { CupBonus } from "./board";
 import { makeCrewCode, validCrewCode, validCrewName, type CrewCard, type Member } from "./crew";
 import { DARE_WIN_BONUS } from "./points";
+import { CUP_SHARED_CONFIGURED, fetchBoards, isNetworkError, postCrew, postRide, readPending, signError, writePending, type PendingRide, type ServerBoards } from "./shared";
+import { weekId } from "./week";
 
-export const CUP_SHARED = false;
+/** A shared board is configured: useCup reads and writes the game server. */
+export const CUP_SHARED = CUP_SHARED_CONFIGURED;
 export const CUP_EVENT = "br-cup";
 
 const K_BONUS = "br-cup-bonus";
@@ -56,12 +57,15 @@ function read<T>(k: string, fallback: T): T {
     return fallback;
   }
 }
+const notify = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CUP_EVENT));
+};
 function write(k: string, v: unknown) {
   try {
     if (v == null) localStorage.removeItem(k);
     else localStorage.setItem(k, JSON.stringify(v));
   } catch {}
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(CUP_EVENT));
+  notify();
 }
 
 /** Who you are on the board: your wallet's rider id once connected, else this device's code. */
@@ -74,12 +78,58 @@ export function me(): { id: string; name: string } {
   return { id, name: riderAlias(id).name };
 }
 
+/** The connected wallet, lowercased, or null. */
+export function ownerWallet(): string | null {
+  try {
+    const o = localStorage.getItem("br-owner");
+    return o && /^0x[0-9a-fA-F]{40}$/.test(o) ? o.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/* ── THE SHARED SNAPSHOT · one per page, however many screens read it ── */
+export type SharedStatus = "off" | "loading" | "on" | "unreachable";
+export interface SharedSnap {
+  status: SharedStatus;
+  boards: ServerBoards | null;
+  /** the wallet the boards were read for */
+  owner: string | null;
+  at: number;
+}
+let snap: SharedSnap = { status: CUP_SHARED ? "loading" : "off", boards: null, owner: null, at: 0 };
+let inflight: Promise<void> | null = null;
+const REFRESH_MS = 20_000;
+
+/** Re-read the shared board. Throttled and deduplicated; `force` skips the throttle. */
+export function refreshShared(force = false): Promise<void> {
+  if (!CUP_SHARED) return Promise.resolve();
+  const owner = ownerWallet();
+  if (inflight) return inflight;
+  if (!force && owner === snap.owner && snap.status !== "loading" && Date.now() - snap.at < REFRESH_MS) return Promise.resolve();
+  inflight = fetchBoards(owner)
+    .then((boards) => {
+      snap = { status: "on", boards, owner, at: Date.now() };
+    })
+    .catch(() => {
+      // keep the last good board for the wallet it belongs to; say unreachable
+      snap = { status: "unreachable", boards: snap.owner === owner ? snap.boards : null, owner, at: Date.now() };
+    })
+    .finally(() => {
+      inflight = null;
+      notify();
+    });
+  return inflight;
+}
+
 export interface CupData {
   rides: RideRecord[];
   bonuses: CupBonus[];
   crew: MyCrew | null;
   seen: SeenCrew[];
   invite: CrewCard | null;
+  shared: SharedSnap;
+  pending: PendingRide[];
 }
 
 export function readCupData(): CupData {
@@ -89,7 +139,97 @@ export function readCupData(): CupData {
     crew: read<MyCrew | null>(K_CREW, null),
     seen: read<SeenCrew[]>(K_SEEN, []),
     invite: read<CrewCard | null>(K_INVITE, null),
+    shared: snap,
+    pending: readPending(),
   };
+}
+
+/* ── POSTING A RIDE · the tx hashes and one signature ── */
+export type PostState =
+  | { k: "idle" }
+  | { k: "signing" }
+  | { k: "posted"; points: number; verified: number; rejected: { hash: string; reason: string }[]; dare: number }
+  | { k: "refused"; reason: string }
+  | { k: "waiting"; reason: string };
+
+/** File a live ride for the board. It waits in this week's queue until it posts. */
+export function queueRide(p: Omit<PendingRide, "id" | "wk" | "at">): PendingRide | null {
+  if (!CUP_SHARED || !p.txHashes.length || !isStock(p.stock)) return null;
+  const now = Date.now();
+  const item: PendingRide = { ...p, id: p.txHashes[0].toLowerCase(), wk: weekId(now), at: now };
+  const list = readPending(now).filter((x) => x.id !== item.id);
+  writePending([...list, item]);
+  notify();
+  return item;
+}
+
+/** Sign and post one queued ride. Settled rides leave the queue; a declined signature keeps it. */
+export async function postQueued(id: string): Promise<PostState> {
+  const item = readPending().find((x) => x.id === id);
+  if (!item) return { k: "refused", reason: "This ride is no longer waiting (it posted, or its Cup week ended)." };
+  const drop = () => {
+    writePending(readPending().filter((x) => x.id !== id));
+    notify();
+  };
+  try {
+    const crew = snap.boards?.ALL.me?.crew?.code ?? read<MyCrew | null>(K_CREW, null)?.code ?? null;
+    const r = await postRide(item, me().name, crew);
+    drop();
+    void refreshShared(true);
+    return { k: "posted", points: r.points, verified: r.verified.length, rejected: r.rejected, dare: r.dare };
+  } catch (e) {
+    const status = (e as { status?: number })?.status;
+    const body = (e as { body?: { rejected?: { reason: string }[] } })?.body;
+    if (status === 422) {
+      // nothing in it checked out (or it already counted): it never will
+      drop();
+      const why = body?.rejected?.[0]?.reason;
+      return { k: "refused", reason: why ? `No trade counted: ${why}.` : signError(e) };
+    }
+    if (isNetworkError(e)) {
+      snap = { ...snap, status: "unreachable", at: Date.now() };
+      notify();
+      return { k: "waiting", reason: "The Cup server is not answering. Your ride waits here for this week; post it when the board is back." };
+    }
+    return { k: "waiting", reason: signError(e) };
+  }
+}
+
+/* ── CREWS ON THE SHARED BOARD · signed ── */
+export type CrewResult = { ok: true } | { ok: false; error: string };
+
+async function sharedCrew(body: { action: "create" | "join" | "leave"; name?: string; code?: string }): Promise<CrewResult> {
+  const owner = ownerWallet();
+  if (!owner) return { ok: false, error: "Connect your wallet first: your crew follows your wallet." };
+  try {
+    await postCrew(owner, { ...body, riderName: me().name });
+    if (body.action !== "leave") write(K_INVITE, null);
+    await refreshShared(true);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: isNetworkError(e) ? "The Cup server is not answering. Try again in a minute." : signError(e) };
+  }
+}
+
+/** Start a crew: on the shared board when one is set, else on this device. */
+export async function startCrew(name: string): Promise<CrewResult> {
+  const n = name.trim().replace(/\s+/g, " ");
+  if (!validCrewName(n)) return { ok: false, error: "Use 1 to 24 letters, numbers, spaces, dots or dashes." };
+  if (CUP_SHARED) return sharedCrew({ action: "create", name: n });
+  return createCrew(n) ? { ok: true } : { ok: false, error: "Use 1 to 24 letters, numbers, spaces, dots or dashes." };
+}
+
+/** Join by code: on the shared board when one is set, else on this device. */
+export async function enterCrew(code: string): Promise<CrewResult> {
+  if (!validCrewCode(code)) return { ok: false, error: "A crew code is 6 letters and numbers." };
+  if (CUP_SHARED) return sharedCrew({ action: "join", code });
+  return joinCrew(code) ? { ok: true } : { ok: false, error: "A crew code is 6 letters and numbers." };
+}
+
+export async function exitCrew(): Promise<CrewResult> {
+  if (CUP_SHARED) return sharedCrew({ action: "leave" });
+  leaveCrew();
+  return { ok: true };
 }
 
 export function createCrew(name: string): MyCrew | null {

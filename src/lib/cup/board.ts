@@ -67,8 +67,12 @@ export interface BoardRow {
   name: string;
   pts: number;
   you?: boolean;
-  /** where the number came from, for the honest label */
-  source: "you" | "card";
+  /** where the number came from, for the honest label: the shared board, your device, or a crew card */
+  source: "you" | "card" | "board";
+  /** the rider's wallet, on the shared board (links to BaseScan) */
+  wallet?: string;
+  /** verified trades this week, on the shared board */
+  trades?: number;
 }
 
 /** Highest first; ties keep the rider who got there first (stable), you last among equals. */

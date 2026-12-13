@@ -2,12 +2,16 @@
  * What's coming · the road ahead, on the home screen and /about. Honest status
  * chips: live (shipped), next (building now), soon, later.
  */
+import { CUP_SHARED_CONFIGURED } from "@/lib/cup/shared";
+
 const ITEMS: { s: "live" | "next" | "later"; t: string; d: string }[] = [
   { s: "live", t: "Stock swaps on Base", d: "TSLAc, GOOGLc, MSTRc and NFLXc against USDC, signed by your own wallet." },
   { s: "live", t: "The Weekly Stock Cup", d: "Cup points on every live trade, a board that resets Monday 00:00 UTC, crews and dares." },
   { s: "live", t: "Rails on the road", d: "take profit and stop as gates ahead of the car, moving with the real price." },
   { s: "next", t: "Prize pool", d: "weekly prizes paid in tokenized stock, funded by a small fee on live trades. Not switched on yet." },
-  { s: "next", t: "A shared board", d: "one weekly board and crew board for every rider. Today the board lives on your device." },
+  CUP_SHARED_CONFIGURED
+    ? { s: "live", t: "A shared board", d: "one weekly board and crew board for every rider, every trade checked on Base before it counts." }
+    : { s: "next", t: "A shared board", d: "one weekly board and crew board for every rider. Today the board lives on your device." },
   { s: "later", t: "Surfer and Pulse", d: "two more worlds on the same engine and the same Cup." },
   { s: "later", t: "Basket rides", d: "one drive, several stock tokens." },
 ];

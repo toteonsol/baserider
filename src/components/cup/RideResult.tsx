@@ -19,6 +19,7 @@ import { signedUsd, usd } from "@/lib/fmt";
 import { shareCard } from "@/lib/share";
 import { TxLink } from "../TxLink";
 import { ChallengeCard } from "../ChallengeCard";
+import { CupPostBlock, useCupPost } from "./CupPost";
 
 const END: Record<string, string> = {
   rider: "You ended the ride",
@@ -59,6 +60,15 @@ export function RideResult({
   const earned = pts > 0 ? pts + (dareBonus ? DARE_WIN_BONUS : 0) : 0;
   const vs = challenge && isStock(stock) && challenge.stock === stock && pts > 0 ? compareChallenge(challenge, pts) : null;
   const endLine = state?.endReason ? END[state.endReason] ?? "Ride over" : "Ride over";
+  // the shared board: this ride's Base tx hashes and one signature
+  const post = useCupPost({
+    live: rec.live,
+    qa,
+    stock,
+    txHashes: [...new Set(fills.map((f) => f.txid).filter((h): h is string => !!h && /^0x[0-9a-fA-F]{64}$/.test(h)))],
+    clientPoints: rec.points,
+    dare: vs?.won && challenge ? { key: `${challenge.name}|${challenge.pts}`, pts: challenge.pts } : undefined,
+  });
 
   return (
     <div className="absolute inset-0 z-30 flex items-start justify-center overflow-y-auto bg-ink/90 p-4 py-[max(20px,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center" data-testid="ride-result">
@@ -89,12 +99,14 @@ export function RideResult({
             </p>
           )}
 
+          <CupPostBlock post={post} />
+
           {/* 2 · the week, the crew */}
           <div className="mt-3 grid grid-cols-2 border-2 border-steel" data-testid="result-week">
             <div className="border-r-2 border-steel px-3 py-2.5">
               <div className="display text-[10px] font-bold uppercase tracking-[0.14em] text-flat">This week</div>
               <div className="font-telemetry text-[18px] font-bold tabular-nums text-bone">{cup.week.total.toLocaleString("en-US")}</div>
-              <div className="text-[11.5px] text-flat">{cup.week.total > 0 && rank ? `#${rank} on your board` : "not on the board yet"}</div>
+              <div className="text-[11.5px] text-flat">{cup.week.total > 0 && rank ? `#${rank} ${cup.shared ? "this week" : "on your board"}` : "not on the board yet"}</div>
             </div>
             <div className="px-3 py-2.5">
               <div className="display text-[10px] font-bold uppercase tracking-[0.14em] text-flat">Crew</div>

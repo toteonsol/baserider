@@ -29,6 +29,7 @@ import {
 } from "../src/lib/cup/rails";
 import { rideGate, type GateInput } from "../src/lib/cup/gate";
 import { weekTotals, personalBests, rankRows, rankOf, rankWith, gapToNext } from "../src/lib/cup/board";
+import { sharedRows, sharedGap, pendingThisWeek, SIGN_RIDE_LINE, type ServerBoard, type PendingRide } from "../src/lib/cup/shared";
 
 let failed = 0;
 const check = (name: string, cond: boolean) => {
@@ -224,6 +225,42 @@ check("ranked highest first, you after ties", ranked.map((x) => x.id).join() ===
 check("rank of you", rankOf(ranked, "me") === 3);
 check("rank if you finish now", rankWith(ranked, "me", 501) === 1);
 check("gap to the rider ahead", gapToNext(ranked, "me")?.pts === 1 && gapToNext(ranked, "a") === null);
+
+/* ── relay parity · the game server (relay/cup.mjs) computes Cup points with a copy of
+   cupPointsFor; the same table sits in its cup.test.mjs, so both sides pin the formula ── */
+const PARITY: [Parameters<typeof cupPointsFor>[0], number][] = [
+  [{ live: true, points: 0, fills: 1 }, 10],
+  [{ live: true, points: 100, fills: 2 }, 220],
+  [{ live: true, points: 500, fills: 0 }, 0],
+  [{ live: false, points: 500, fills: 4 }, 0],
+  [{ live: true, points: 37.6, fills: 3 }, 106],
+  [{ live: true, points: 1000, fills: 25 }, 2200],
+  [{ live: true, points: -5, fills: 1 }, 10],
+  [{ live: true, points: 250, fills: 2.9 }, 520],
+];
+for (const [inp, want] of PARITY) check(`relay parity ${JSON.stringify(inp)} = ${want}`, cupPointsFor(inp) === want);
+
+/* ── the shared board ── */
+const W = "0x" + "a".repeat(40);
+const sb = (riders: [string, number, number][], me?: { points: number; rank: number | null }): ServerBoard => ({
+  week: { id: "2026-W50", start: mon, end: mon + 7 * 86_400_000 },
+  stock: "ALL",
+  riders: riders.map(([wallet, points, rank]) => ({ rank, name: `R${rank}`, wallet, short: wallet.slice(0, 6), points, trades: 2, rides: 1 })),
+  crews: [],
+  field: { riders: riders.length, trades: riders.length * 2 },
+  me: me ? { wallet: W, name: "Me", points: me.points, total: me.points, perStock: {}, trades: 1, rides: 1, rank: me.rank, crew: null, crewLock: null } : undefined,
+});
+const rowsIn = sharedRows(sb([["0x" + "1".repeat(40), 500, 1], [W, 300, 2]], { points: 300, rank: 2 }), W.toUpperCase().replace("0X", "0x"));
+check("shared rows: you are marked by wallet, case aside", rowsIn[1].you === true && rowsIn[0].you !== true && rowsIn.length === 2);
+check("shared rows carry the wallet for BaseScan", rowsIn.every((r) => r.wallet && r.source === "board"));
+check("shared gap to the rider directly ahead", sharedGap(rowsIn)?.pts === 201);
+const rowsOut = sharedRows(sb([["0x" + "1".repeat(40), 500, 1]], { points: 40, rank: 7 }), W);
+check("shared rows: you are added when off the list", rowsOut.length === 2 && rowsOut[1].you === true && rowsOut[1].rank === 7);
+check("shared gap only when ranks touch", sharedGap(rowsOut) === null);
+check("shared rows without a wallet: nobody is you", sharedRows(sb([[W, 10, 1]]), null).every((r) => !r.you));
+const pend = (wk: string): PendingRide => ({ id: wk, wk, owner: W, stock: "TSLAc", txHashes: ["0x" + "b".repeat(64)], clientPoints: 10, at: 0 });
+check("pending rides: only this Cup week can still post", pendingThisWeek([pend("2026-W49"), pend("2026-W50")], sun).map((p) => p.wk).join() === "2026-W50");
+check("the signature line says no gas, no money moves", SIGN_RIDE_LINE === "Sign to put this ride on the Cup board. No gas, no money moves.");
 
 if (failed) {
   console.error(`\n${failed} check(s) failed`);

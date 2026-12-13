@@ -25,7 +25,11 @@ export function YouScreen({ owner, onRide, onPoints }: { owner: string | null; o
             <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-[#4d8bff]">Your Cup week</div>
             <h1 className="display mt-1 text-[24px] font-black uppercase leading-none text-bone">{cup.me.name || "Rider"}</h1>
             <div className="mt-1 text-[12px] text-flat">
-              {owner ? `Rider name from your wallet ${owner.slice(0, 6)}...${owner.slice(-4)}. Your address is never shown on a board.` : "Connect your wallet to ride. Your rider name follows your wallet."}
+              {owner
+                ? cup.shared
+                  ? `Rider name from your wallet ${owner.slice(0, 6)}...${owner.slice(-4)}. The Cup board shows this short address with a BaseScan link, so anyone can check your trades.`
+                  : `Rider name from your wallet ${owner.slice(0, 6)}...${owner.slice(-4)}. Your address is never shown on a board.`
+                : "Connect your wallet to ride. Your rider name follows your wallet."}
             </div>
           </div>
           <div className="flex gap-2">
@@ -39,7 +43,7 @@ export function YouScreen({ owner, onRide, onPoints }: { owner: string | null; o
         </div>
         <div className="mt-3 grid grid-cols-2 border-t-2 border-steel min-[640px]:grid-cols-4">
           <Tile k="Cup points this week" v={cup.week.total.toLocaleString("en-US")} />
-          <Tile k="Rank on your board" v={cup.week.total > 0 && rank ? `#${rank}` : "not yet"} />
+          <Tile k={cup.shared ? "Rank this week" : "Rank on your board"} v={cup.week.total > 0 && rank ? `#${rank}` : "not yet"} />
           <Tile k="Live rides this week" v={String(cup.week.rides)} />
           <Tile k="Dares won" v={String(dares)} />
         </div>
