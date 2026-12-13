@@ -2782,7 +2782,7 @@ export default function ThreeRide({
     jumpRef.current = doJump;
     let lastLever = 1; // last clip-multiplier pushed to the trader
     /* PAUSE freezes the picture, not the money. Sells happen only by lane,
-       take profit, stop, max loss, the timer or Exit: a paused ride keeps its
+       take profit, stop or max loss (the timer and Exit ask): a paused ride keeps its
        position and its rails keep watching the price. */
     const togglePause = () => {
       if (gameOver) return;
@@ -4177,7 +4177,7 @@ export default function ThreeRide({
         <button
           onClick={exitAndRecord}
           aria-label="exit the ride · asks to sell what this ride bought and records the run"
-          title="exit · asks to sell what this ride bought and records the run"
+          title="exit · ends the ride and records the run; if you hold, you choose Keep holding or Sell"
           className="gp-btn display flex h-11 w-11 items-center justify-center border-2 border-steel bg-ink/85 text-[16px] font-black text-bone backdrop-blur-sm hover:border-papaya hover:text-papaya"
         >
           ✕

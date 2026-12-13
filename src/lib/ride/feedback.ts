@@ -200,7 +200,7 @@ export function fillWhy(f: Fill): string {
     case "loss-limit":
       return "Max loss";
     case "end":
-      return "Ride ended";
+      return "You chose Sell after the ride";
     case "passenger":
       return "Passenger moved to cash";
     default:

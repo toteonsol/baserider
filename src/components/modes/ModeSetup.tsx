@@ -179,7 +179,7 @@ export function ModeSetup({ flow, onMoney }: { flow: ModeFlow; onMoney: () => vo
           {!flow.canLive && flow.why && (
             <span className="text-[12px] text-flat">
               {flow.why}{" "}
-              {/sign in/i.test(flow.why) ? null : (
+              {/sign in|region/i.test(flow.why) ? null : (
                 <button onClick={onMoney} className="underline">
                   Money
                 </button>

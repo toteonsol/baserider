@@ -118,13 +118,15 @@ export interface ModeRideState {
   /** average price over the ride, for the miles decision points */
   rideAvg: number;
   endReason: string;
+  /** when the ride stopped riding (the end choice opened) */
+  endedAt: number;
   points: number;
   txs: string[];
   /** LI.FI swaps (miles, gates, sells): the Cup checks these as trades */
   swapTxs: string[];
   /** collect transactions (Range Rider fees, scored by the Cup server) */
   lpTxs: string[];
-  final: { kept: boolean; sold: boolean; line: string } | null;
+  final: { kept: boolean; sold: boolean; line: string; onRoadShare: number } | null;
 }
 
 const fresh = (s: ModeSettings): ModeRideState => ({
@@ -147,6 +149,7 @@ const fresh = (s: ModeSettings): ModeRideState => ({
   costs: 0,
   rideAvg: 0,
   endReason: "",
+  endedAt: 0,
   points: 0,
   txs: [],
   swapTxs: [],
@@ -166,6 +169,8 @@ export function useModeRide() {
   const prevPx = useRef(0);
   const milesRule = useRef<MilesRule>(MILES_DEFAULT);
   const gasRef = useRef({ gwei: 0.006, ethUsd: 1470 });
+  /** QA only (?qacheap=1): moves cost nothing, so a recenter can be watched */
+  const freeMoves = useRef(false);
 
   const commit = useCallback((f: (s: ModeRideState) => ModeRideState) => {
     if (!S.current) return;
@@ -176,9 +181,10 @@ export function useModeRide() {
 
   /* ── start ── */
   const start = useCallback(
-    async (settings: ModeSettings, d: ModeDriver, opts: { drift?: number; gwei?: number; ethUsd?: number } = {}) => {
+    async (settings: ModeSettings, d: ModeDriver, opts: { drift?: number; gwei?: number; ethUsd?: number; freeMoves?: boolean } = {}) => {
       driver.current = d;
       drift.current = opts.drift ?? 0;
+      freeMoves.current = !!opts.freeMoves;
       if (opts.gwei) gasRef.current.gwei = opts.gwei;
       if (opts.ethUsd) gasRef.current.ethUsd = opts.ethUsd;
       milesRule.current = { ...MILES_DEFAULT, capUsd: settings.budgetUsd };
@@ -260,6 +266,9 @@ export function useModeRide() {
           road: x.road ? { ...x.road, open: false, feesCollected: x.road.feesCollected + c.fees, fees: 0, costs: x.road.costs + c.cost } : x.road,
         }));
         say("info", `${why} Collected ${c.got0.toFixed(2)} USDC and ${c.got1.toPrecision(3)} stock, of which $${c.fees.toFixed(5)} was fees.`, c.tx);
+        // what the ride holds now, so the end choice never says "all USDC" while stock is left
+        const held = await d.held().catch(() => null);
+        if (held != null) commit((x) => ({ ...x, held }));
         return true;
       } catch (e) {
         say("bad", `The road did not close: ${errText(e)}`);
@@ -294,6 +303,8 @@ export function useModeRide() {
             : x.road,
         }));
         say("good", `New road from $${r2.lo.toFixed(2)} to $${r2.hi.toFixed(2)}.`, o.tx);
+        const held = await d.held().catch(() => null);
+        if (held != null) commit((x) => ({ ...x, held }));
       } catch (e) {
         say("bad", `Recenter did not go through: ${errText(e)}`);
       } finally {
@@ -314,16 +325,17 @@ export function useModeRide() {
       try {
         if (S.current?.road?.open) await closeRange(why);
         const held = await d.held();
+        commit((x) => ({ ...x, held }));
         if (held > 0) {
           const f = await d.sell(held, S.current!.px);
-          commit((x) => ({ ...x, received: x.received + f.usd, costs: x.costs + f.cost, txs: f.tx ? [...x.txs, f.tx] : x.txs, swapTxs: f.tx ? [...x.swapTxs, f.tx] : x.swapTxs }));
+          commit((x) => ({ ...x, held: 0, received: x.received + f.usd, costs: x.costs + f.cost, txs: f.tx ? [...x.txs, f.tx] : x.txs, swapTxs: f.tx ? [...x.swapTxs, f.tx] : x.swapTxs }));
           say("info", `Sold ${f.stock.toPrecision(3)} stock for $${f.usd.toFixed(2)}.`, f.tx);
         }
       } catch (e) {
         say("bad", `Exit did not finish: ${errText(e)}`);
       } finally {
         busy.current = false;
-        commit((x) => ({ ...x, status: "choose", endReason: why }));
+        commit((x) => ({ ...x, status: "choose", endReason: why, endedAt: x.endedAt || Date.now() }));
       }
     },
     [closeRange, commit, say],
@@ -416,7 +428,7 @@ export function useModeRide() {
       const s = S.current;
       if (!s || s.status === "choose" || s.status === "done" || s.status === "ending") return;
       // max loss on a road already exits through exitToUsdc; anything else waits for the rider's choice
-      commit((x) => ({ ...x, status: "choose", endReason: why }));
+      commit((x) => ({ ...x, status: "choose", endReason: why, endedAt: x.endedAt || Date.now() }));
     },
     [commit],
   );
@@ -441,21 +453,27 @@ export function useModeRide() {
           }
           line = "Sold to USDC. Everything goes home to your Base Account.";
         } else if (choice === "close") line = "Road closed. The USDC and stock it returned go home to your Base Account.";
-        else line = s.road?.open ? "Your road stays open and keeps earning while the price is on it. Find it on You and Money, with Withdraw." : "Kept. Your stock goes home to your Base Account.";
+        else
+          line = s.road?.open
+            ? "Your road stays open and keeps earning while the price is on it. Find it on You and Money, with Withdraw."
+            : s.held > 0
+              ? "Kept. Your stock goes home to your Base Account."
+              : "Everything is in USDC and goes home to your Base Account.";
       } catch (e) {
         line = `Not finished: ${errText(e)} What is left goes home to your Base Account.`;
       } finally {
         busy.current = false;
         const x = S.current!;
+        const onRoadShare = x.road ? Math.min(1, x.road.onMs / Math.max(1, (x.endedAt || Date.now()) - x.road.openedAt)) : 0;
         const pts = decisionPoints({
           mode: x.settings.mode,
-          onRoadShare: x.road ? x.road.onMs / Math.max(1, Date.now() - x.road.openedAt) : 0,
+          onRoadShare,
           wiseHolds: x.road?.wiseHolds,
           gatesFilled: x.gates.filter((g) => g.status === "filled").length,
           milesAvg: avgPrice(x.miles),
           rideAvg: pxSum.current.n ? pxSum.current.sum / pxSum.current.n : 0,
         });
-        commit((y) => ({ ...y, status: "done", points: pts, final: { kept: choice === "keep", sold: choice === "sell", line } }));
+        commit((y) => ({ ...y, status: "done", points: pts, final: { kept: choice === "keep", sold: choice === "sell", line, onRoadShare } }));
       }
     },
     [closeRange, commit, say],
@@ -528,7 +546,7 @@ export function useModeRide() {
         const hoursLeft = Math.max(0, (s.endsAt - now) / 3_600_000);
         const share = stockShare(rangeAround(s.px, s.settings.width), s.px);
         const swapUsd = Math.abs(share - (ro.stock * s.px) / Math.max(0.01, ro.value)) * ro.value;
-        const cost = recenterCost({ swapUsd, gwei: gasRef.current.gwei, ethUsd: gasRef.current.ethUsd });
+        const cost = freeMoves.current ? 0 : recenterCost({ swapUsd, gwei: gasRef.current.gwei, ethUsd: gasRef.current.ethUsd });
         const estFees = feesPerHour(r.L, POOLS[s.settings.stock].feePerLDay) * hoursLeft;
         const act = smartDrive({
           now,
@@ -552,7 +570,9 @@ export function useModeRide() {
           void exitToUsdc(act.why);
         } else if (act.kind === "recenter" && s.settings.autopilot) {
           say("info", act.why);
-          void recenter(s.ghost);
+          // the Smart Drive line when the price fits on a road around it, else the price itself
+          const g = rangeAround(s.ghost, s.settings.width);
+          void recenter(s.ghost > 0 && s.px > g.lo && s.px < g.hi ? s.ghost : s.px);
         } else if (act.kind === "exit" || act.kind === "recenter") {
           commit((x) => (x.road && !x.road.ask ? { ...x, road: { ...x.road, ask: act.kind as "exit" | "recenter" } } : x));
         } else if (r.ask && on) commit((x) => (x.road ? { ...x, road: { ...x.road, ask: null } } : x));

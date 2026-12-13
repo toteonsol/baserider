@@ -126,7 +126,7 @@ export function ReadyScreen({ info, onStart, onCancel }: { info: ReadyInfo; onSt
               <b>Red cars</b> cost Cup points and your combo if you hit them. They never buy or sell. Jump them to stay in your lane (<span className="font-telemetry">Space</span>, or the Jump button).
             </li>
             <li>
-              <b>Sells happen only</b> when you move to cash, at take profit, at the stop, at max loss, when the timer ends, or when you exit.
+              <b>Sells happen only</b> when you move to cash, at take profit, at the stop or at max loss. When the timer ends or you exit, nothing sells by itself: you choose Keep holding or Sell.
             </li>
             <li>
               <b>The blue car</b> follows {t}&apos;s real price. Overtake it.

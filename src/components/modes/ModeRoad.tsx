@@ -99,6 +99,14 @@ export function ModeRoad({ s }: { s: ModeRideState }) {
           g.lineTo(x, H);
           g.stroke();
         }
+        // the road out of sight: say which way it is
+        if (hi < 0 || lo > W) {
+          g.font = "700 11px ui-monospace, monospace";
+          g.fillStyle = C.bone;
+          g.textAlign = hi < 0 ? "left" : "right";
+          const t = hi < 0 ? `< road ends $${road.range.hi.toFixed(2)}` : `road starts $${road.range.lo.toFixed(2)} >`;
+          g.fillText(t, hi < 0 ? 10 : W - 10, H * 0.45);
+        }
         // gravel ticks outside the road
         g.fillStyle = "rgba(255,255,255,.05)";
         for (let y = -(sc % 22); y < H; y += 22) {
@@ -166,8 +174,7 @@ export function ModeRoad({ s }: { s: ModeRideState }) {
       }
 
       // gates
-      for (const gt of st.gates) {
-        if (gt.status === "cancelled") continue;
+      for (const [gi, gt] of st.gates.filter((x) => x.status !== "cancelled").entries()) {
         const x = X(gt.px);
         const col = gt.side === "buy" ? C.buy : C.sell;
         const done = gt.status === "filled" || gt.status === "failed";
@@ -175,19 +182,22 @@ export function ModeRoad({ s }: { s: ModeRideState }) {
         g.strokeStyle = col;
         g.lineWidth = 3;
         g.beginPath();
-        g.moveTo(x, 44);
+        // below the title, clock and End overlays on every width
+        g.moveTo(x, 96);
         g.lineTo(x, H);
         g.stroke();
         g.fillStyle = col;
-        g.fillRect(x - 7, 44, 14, 6);
+        g.fillRect(x - 7, 96, 14, 6);
         const d = gateDistance(gt.px, px);
         g.font = "800 11px ui-sans-serif, system-ui";
         g.textAlign = "center";
         const lx = Math.max(70, Math.min(W - 70, x));
-        g.fillText(`${gt.side === "buy" ? "BUY" : "SELL"} $${gt.px.toFixed(2)}`, lx, 62);
+        // each gate its own row, so labels of gates close together never overlap
+        const ly = 116 + (gi % 4) * 34;
+        g.fillText(`${gt.side === "buy" ? "BUY" : "SELL"} $${gt.px.toFixed(2)}`, lx, ly);
         g.font = "600 10px ui-monospace, monospace";
         g.fillStyle = C.bone;
-        g.fillText(gt.status === "open" ? `${d.usd >= 0 ? "+" : "-"}$${Math.abs(d.usd).toFixed(2)} · ${d.meters.toFixed(1)} m` : gt.status, lx, 76);
+        g.fillText(gt.status === "open" ? `${d.usd >= 0 ? "+" : "-"}$${Math.abs(d.usd).toFixed(2)} · ${d.meters.toFixed(1)} m` : gt.status, lx, ly + 14);
         g.globalAlpha = 1;
       }
 

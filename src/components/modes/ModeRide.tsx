@@ -301,7 +301,9 @@ function EndChoice({ flow, s, ticker }: { flow: ModeFlow; s: ModeRideState; tick
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-ink/85 p-4 backdrop-blur-sm" data-testid="mode-end-choice">
       <div className="w-full max-w-[520px] border-2 border-steel bg-ink-soft p-4">
         <div className="display text-[18px] font-black uppercase text-bone">The ride is over</div>
-        <p className="mt-1 text-[13px] text-flat">{s.endReason} Nothing was sold by itself. You choose.</p>
+        <p className="mt-1 text-[13px] text-flat">
+          {s.endReason} {!road && s.held <= 0 ? "Everything is in USDC now: nothing is left to keep or sell." : "You choose what happens to what is left."}
+        </p>
         {road && ro && <p className="mt-2 border border-hairline bg-ink px-2.5 py-2 text-[12.5px] text-bone">{exitLine(ro, ticker)}</p>}
         {!road && s.held > 0 && (
           <p className="mt-2 border border-hairline bg-ink px-2.5 py-2 text-[12.5px] text-bone">
@@ -315,6 +317,8 @@ function EndChoice({ flow, s, ticker }: { flow: ModeFlow; s: ModeRideState; tick
               <Choice disabled={busy} onClick={() => void flow.ride.finish("close")} title="Close and collect" line={`USDC and ${ticker} come back, with the fees, and go home to your Base Account.`} testid="choose-close-road" />
               <Choice disabled={busy} onClick={() => void flow.ride.finish("sell")} title="Close and sell to USDC" line={`Also sells the ${ticker} it returns. One more swap and its costs.`} testid="choose-sell-road" />
             </>
+          ) : s.held <= 0 ? (
+            <Choice disabled={busy} onClick={() => void flow.ride.finish("keep")} title="See the result" line="Your USDC goes home to your Base Account." testid="choose-result" />
           ) : (
             <>
               <Choice disabled={busy} onClick={() => void flow.ride.finish("keep")} title="Keep holding" line={`Your ${ticker} goes home to your Base Account. No sale, no swap cost.`} testid="choose-keep" />
@@ -361,7 +365,11 @@ function Result({ flow, s, ticker }: { flow: ModeFlow; s: ModeRideState; ticker:
           {s.settings.mode === "miles" && <Stat k="Average price" v={avgPrice(s.miles) ? `$${avgPrice(s.miles).toFixed(2)}` : "n/a"} />}
           {s.settings.mode === "miles" && <Stat k="Ride's average price" v={s.rideAvg ? `$${s.rideAvg.toFixed(2)}` : "n/a"} />}
           {s.settings.mode === "gates" && <Stat k="Gates filled" v={String(s.gates.filter((g) => g.status === "filled").length)} />}
-          <Stat k="Spent on stock" v={usd(s.spent)} />
+          {s.settings.mode === "range" ? (
+            <Stat k="Time on the road" v={s.final ? `${Math.round(100 * s.final.onRoadShare)}%` : "n/a"} />
+          ) : (
+            <Stat k="Spent on stock" v={usd(s.spent)} />
+          )}
           <Stat k="Costs paid" v={`$${s.costs.toFixed(3)}`} />
           <Stat k="Decision points" v={String(s.points)} />
           {s.settings.mode === "range" && <Stat k="Fee points (server checks)" v={String(lpFeePoints(fees))} />}

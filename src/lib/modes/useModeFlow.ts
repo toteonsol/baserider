@@ -128,7 +128,7 @@ export function useModeFlow(region: { blocked: boolean; checked: boolean }) {
     setSheet(null);
     setIsQa(true);
     setRiding(true);
-    void ride.start(settings, d, { drift });
+    void ride.start(settings, d, { drift, freeMoves: q.get("qacheap") === "1" });
   }, [qa, settings, ride]);
 
   // the ride is over: send everything home and revoke the permission (a kept road stays with the ride account)
@@ -138,7 +138,13 @@ export function useModeFlow(region: { blocked: boolean; checked: boolean }) {
     const g = grant.current;
     setClosing("Sending everything home to your Base Account, no popup.");
     void closeRide(g)
-      .then((c) => setClosing(c.status === "failed" ? `Send home did not go through: ${c.error}. Money has a Move it home button.` : c.tx ? "Everything is home in your Base Account. The ride's permission is revoked." : "Nothing left to send home."))
+      .then((c) =>
+        setClosing(
+          c.status === "failed"
+            ? `Send home did not go through: ${c.error}. Money has a Move it home button.`
+            : `${c.tx ? "Everything is home in your Base Account." : "Nothing left to send home."} ${c.revoked ? "The ride's permission is revoked." : "The ride's permission ends by itself shortly."}`,
+        ),
+      )
       .catch((e) => setClosing(`Send home did not go through: ${errLine(e)}. Money has a Move it home button.`))
       .finally(() => void wallet.refresh());
   }, [ride.state?.status, wallet]);
