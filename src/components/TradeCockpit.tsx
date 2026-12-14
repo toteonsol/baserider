@@ -61,9 +61,9 @@ export function TradeCockpit({
           <div className="display text-[11px] font-bold uppercase tracking-[0.16em] text-papaya">Trade · tokenized stocks on Base</div>
           <h1 className="display mt-1 text-[26px] font-black uppercase leading-none text-bone min-[900px]:text-[34px]">Your stock, your rails.</h1>
           <p className="mt-2 text-[13px] text-flat">
-            Every ride trades: moving into the right lane (HOLD) buys a small, capped amount of the stock with USDC on Base, moving into either left lane (CASH) sells it back.
-            Spot only, no short. Sign in once, set a budget, then ride with no popups: your lane trades within that budget. Set the size,
-            the stop, the take profit, the max loss and the ride length here. Not available to US users.
+            On a ride, every fork is a real trade: the branch you steer into buys a small, capped amount of the stock with USDC on Base, or sells it back.
+            Spot only, no short. Sign in once, set a budget, then ride with no popups: forks trade within that budget. Here are the live
+            pools and the checks every swap passes. Not available to US users.
           </p>
         </div>
 
@@ -115,39 +115,11 @@ export function TradeCockpit({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 border-2 border-steel">
-          {(
-            [
-              ["turbo", "You drive", "steer the world · a lane change swaps, no popup"],
-              ["passenger", "Passenger", "follows the pool's price and flow · within your budget, no popup"],
-            ] as const
-          ).map(([k, t, d], i) => (
-            <button
-              key={k}
-              disabled={b.armed}
-              onClick={() => b.setMode(k)}
-              className={`px-4 py-3 text-left ${i === 0 ? "border-r-2 border-steel" : ""} ${b.mode === k ? "bg-papaya/15" : "hover:bg-ink-soft"} disabled:opacity-60`}
-            >
-              <div className={`display text-[13px] font-black uppercase ${b.mode === k ? "text-papaya" : "text-bone"}`}>{t}</div>
-              <div className="text-[11.5px] leading-snug text-flat">{d}</div>
-            </button>
-          ))}
-        </div>
-
-        <div className="border-2 border-steel bg-ink-soft">
-          <div className="border-b-2 border-steel px-4 py-2.5">
-            <span className="display text-[11px] font-bold uppercase tracking-[0.14em] text-flat">Safety rails</span>
-          </div>
-          <div className="grid gap-4 px-4 py-4 min-[640px]:grid-cols-2">
-            <Slider label="Size of each buy" v={r.clipUsd} min={1} max={RAIL_LIMITS.clipUsdMax} step={1} fmt={(x) => usd(x, 0)} on={(x) => set("clipUsd", x)} off={b.armed} />
-            <Slider label="Stop (price falls)" v={r.stopPct} min={1} max={10} step={0.5} fmt={(x) => `${x.toFixed(1)}%`} on={(x) => set("stopPct", x)} off={b.armed} />
-            <Slider label="Take profit (price rises) · 0 = off" v={r.takePct} min={0} max={10} step={0.5} fmt={(x) => (x ? `${x.toFixed(1)}%` : "off")} on={(x) => set("takePct", x)} off={b.armed} />
-            <Slider label="Max loss, then it ends" v={r.lossLimitUsd} min={1} max={RAIL_LIMITS.lossLimitMax} step={1} fmt={(x) => usd(x, 0)} on={(x) => set("lossLimitUsd", x)} off={b.armed} />
-            <Slider label="Ride length" v={r.durationSec} min={60} max={600} step={60} fmt={(x) => `${x / 60} min`} on={(x) => set("durationSec", x)} off={b.armed} />
-          </div>
-          <p className="border-t border-hairline px-4 py-2.5 text-[11.5px] text-flat">
-            Rails work while this page is open and sell by themselves, with no popups, inside your ride budget. The loss limit does not
-            guarantee a price.
+        <div className="border-2 border-steel bg-ink-soft px-4 py-3 text-[12.5px] leading-snug text-bone" data-testid="trade-forks">
+          <div className="display text-[11px] font-bold uppercase tracking-[0.14em] text-flat">How a ride trades</div>
+          <p className="mt-1">
+            The drive is the game. Real money moves only at forks: the opening fork (buy, open a fee lane, or just drive), dips, profit, your gate, your fee lane leaving its range,
+            and the finish. You set every amount in the ride setup, and the default branch never sells.
           </p>
         </div>
 

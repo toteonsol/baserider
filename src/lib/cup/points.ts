@@ -43,7 +43,7 @@ export function cupPointsFor(r: CupRideInput): number {
 export const POINTS_RULES: { k: string; v: string }[] = [
   { k: "Only live rides score", v: "A ride counts for the Cup once at least one real swap from your own wallet confirms on Base. No trade, no Cup points." },
   { k: "1 point per $1 traded", v: "Every dollar your swaps move counts, buys and sells." },
-  { k: `Ride score, up to ${RIDE_SCORE_CAP}`, v: "Coins, distance while you hold a lane, and riding with the pool's flow add up to " + RIDE_SCORE_CAP + " points a ride. Clean driving lifts it by up to half again." },
+  { k: `Ride score, up to ${RIDE_SCORE_CAP}`, v: "Your drive's score (coins, speed chains, distance) plus a little for steering into Smart Drive's branch at a fork add up to " + RIDE_SCORE_CAP + " points a ride." },
   { k: `Live bonus x${LIVE_MULTIPLIER}`, v: `The ride's points count ${LIVE_MULTIPLIER === 2 ? "double" : `x${LIVE_MULTIPLIER}`} on the Cup.` },
   { k: `+${TRADE_BONUS} per trade`, v: `Each confirmed buy or sell adds ${TRADE_BONUS}, for up to ${TRADE_BONUS_MAX} trades a ride. Every trade has costs, so trade because you mean it.` },
   { k: `+${DARE_WIN_BONUS} for a dare win`, v: "Beat a friend's dare on the same stock with a live ride. Once per dare." },

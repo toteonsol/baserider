@@ -366,7 +366,7 @@ function HowItFlows() {
       <ol className="list-decimal space-y-1 pl-5 text-lavender/90">
         <li>Sign in with Base. Hold some USDC and about $1 of ETH on Base in your Base Account.</li>
         <li>Before each ride, approve one budget in your Coinbase window. It ends when the ride ends.</li>
-        <li>Your ride account trades within that budget with no popups: moving into the right lane (HOLD) buys, moving into either left lane (CASH) sells. There is no short.</li>
+        <li>Your ride account trades within that budget with no popups, only at forks: the branch you steer into buys, sells or opens a fee lane. There is no short.</li>
         <li>Each approval to the swap router is for the exact amount of that one swap.</li>
         <li>After the ride, everything in the ride account goes home to your Base Account and the budget is revoked.</li>
       </ol>

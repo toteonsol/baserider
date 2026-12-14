@@ -24,10 +24,10 @@ export function CupHero({ gate, onRide, onRideStock, onPoints }: { gate: Gate; o
         <span className="text-[#4d8bff]">Climb the weekly board.</span>
       </h1>
       <p className="mx-auto mt-3 max-w-[480px] text-center text-[15px] font-bold leading-snug text-bone min-[900px]:max-w-[600px] min-[900px]:text-[18px]">
-        Buy, hold, or earn the trading fees. Win prizes paid in stock. Bring your friends.
+        The drive is the game. Every fork is a real trade. Win prizes paid in stock. Bring your friends.
       </p>
       <p className="mx-auto mt-2 max-w-[480px] text-center text-[13px] leading-relaxed text-flat min-[900px]:max-w-[600px] min-[900px]:text-[14.5px]">
-        Every ride is a real trade from your own Base Account: sign in once, set a budget, then ride with no popups. Ride a stock, or try the experimental modes: Range Rider earns pool fees while the price stays on your road, Miles buys as you drive, Gates fill at your price. Cup points reward good decisions, not trading volume.
+        The road climbs and drops with the live price. Dodge, collect and chain your speed for score. When a fork comes, a sign on each branch says what it does with real numbers, like Buy $2 of TSLA or Sell now, and you steer into the one you want. Sign in once, set a budget, then ride with no popups.
       </p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         <button
@@ -98,9 +98,9 @@ export function CupHero({ gate, onRide, onRideStock, onPoints }: { gate: Gate; o
 /** Four steps, the whole product. */
 export function HowItWorks({ connected, onConnect, onRide, onCrew }: { connected: boolean; onConnect: () => void; onRide: () => void; onCrew: () => void }) {
   const steps: [string, string][] = [
-    ["Sign in with Base", "Sign in once, set a budget, then ride with no popups. Your lane trades within that budget. The app never holds your keys or funds."],
-    ["Ride a stock", "Pick TSLA, GOOGL, MSTR or NFLX. Right lane: HOLD the stock. Left two lanes: CASH. Red cars only cost points, never trades."],
-    ["Earn Cup points on every live trade", "Points for every dollar traded, a live bonus and a bonus per trade. Climb the weekly board."],
+    ["Sign in with Base", "Sign in once, set a budget, then ride with no popups. Forks trade within that budget. The app never holds your keys or funds."],
+    ["Ride a stock", "Pick TSLA, GOOGL, MSTR or NFLX. Dodge and collect for score. Every fork is a real trade: steer into the branch you want, or take the default."],
+    ["Climb the weekly board", "A ride with a real trade at a fork puts your score on the weekly board, with a bonus per trade."],
     ["Bring your crew", "Start a crew with a short code. Crew points are everyone's points added up. Dare friends on the same stock."],
   ];
   return (

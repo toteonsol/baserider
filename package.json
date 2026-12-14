@@ -10,12 +10,13 @@
     "typecheck": "tsc --noEmit",
     "verify:engine": "tsx scripts/verify-engine.mts",
     "verify:challenge": "tsx scripts/verify-challenge.mts",
-    "verify": "npm run verify:engine && npm run verify:challenge && npm run verify:cup && npm run verify:money && npm run verify:revert && npm run verify:modes",
+    "verify": "npm run verify:engine && npm run verify:challenge && npm run verify:cup && npm run verify:money && npm run verify:revert && npm run verify:modes && npm run verify:forks",
     "verify:quotes": "tsx scripts/verify-quotes.mts",
     "verify:cup": "tsx scripts/verify-cup.mts",
     "verify:money": "tsx scripts/verify-money.mts",
     "verify:revert": "tsx scripts/verify-revert.mts",
-    "verify:modes": "tsx scripts/verify-modes.mts"
+    "verify:modes": "tsx scripts/verify-modes.mts",
+    "verify:forks": "tsx scripts/verify-forks.mts"
   },
   "dependencies": {
     "@base-org/account": "^2.6.0",

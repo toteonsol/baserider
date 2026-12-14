@@ -128,7 +128,10 @@ export class LiveDriver implements ModeDriver {
 /** The QA paper driver. `fail` makes every money move fail with that sentence, to check how a refusal reads. */
 export class PaperDriver implements ModeDriver {
   readonly kind = "paper" as const;
-  private usdc: number;
+  /** USDC in the paper ride account */
+  private usdc = 0;
+  /** budget not yet pulled from the Base Account */
+  private budget: number;
   private stockHeld = 0;
   private road: { range: Range; L: number; fees: number; at: number } | null = null;
   constructor(
@@ -139,7 +142,14 @@ export class PaperDriver implements ModeDriver {
     private gwei = 0.006,
     private ethUsd = 1470,
   ) {
-    this.usdc = budgetUsd;
+    this.budget = budgetUsd;
+  }
+  /** pull what a move needs from the budget into the ride account, as the live spend permission does */
+  private pull(usd: number) {
+    const need = Math.max(0, usd - this.usdc);
+    const take = Math.min(need, this.budget);
+    this.budget -= take;
+    this.usdc += take;
   }
   private wait = () => new Promise((r) => setTimeout(r, 1200));
   private tx = () => `0x${Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("")}`;
@@ -160,6 +170,7 @@ export class PaperDriver implements ModeDriver {
   async openRoad(range: Range, budgetUsd: number, px: number, useHeld: boolean): Promise<RoadOpen> {
     await this.wait();
     if (this.fail) throw new Error(this.fail);
+    if (!useHeld) this.pull(budgetUsd);
     const usdc = useHeld ? this.usdc : Math.min(this.usdc, budgetUsd);
     const total = usdc + this.stockHeld * px;
     const share = stockShare(range, px);
@@ -200,8 +211,9 @@ export class PaperDriver implements ModeDriver {
   async buy(usd: number, px: number): Promise<Fill> {
     await this.wait();
     if (this.fail) throw new Error(this.fail);
+    this.pull(usd);
     const spend = Math.min(usd, this.usdc);
-    if (spend < 0.5) throw new Error(`Ride budget used up: $${this.usdc.toFixed(2)} left.`);
+    if (spend < 0.5) throw new Error(`Ride budget used up: $${(this.usdc + this.budget).toFixed(2)} left.`);
     const cost = this.cost(COSTS.swapGas + COSTS.opGas, spend);
     const stock = (spend - spend * COSTS.lifiFee) / px;
     this.usdc -= spend;

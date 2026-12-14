@@ -52,13 +52,13 @@ export interface Gate {
 }
 
 /** The one line that explains riding with Base Account, used on setup and Learn. */
-export const NO_POPUPS_LINE = "Sign in once, set a budget, then ride with no popups. Your lane trades within that budget.";
+export const NO_POPUPS_LINE = "Sign in once, set a budget, then ride with no popups. Every fork trades within that budget.";
 
 /** The ride account needs a gas top-up before this ride. */
 export const needsGasTopUp = (g: Pick<GateInput, "paymaster" | "rideEth">) => !g.paymaster && g.rideEth != null && g.rideEth < MIN_RIDE_GAS_ETH;
 
 export function rideGate(g: GateInput): Gate {
-  if (g.armed) return { kind: "live", title: "Riding live", line: "No popups. Your lane trades within your budget.", action: null, cta: null };
+  if (g.armed) return { kind: "live", title: "Riding live", line: "No popups. Forks trade within your budget.", action: null, cta: null };
   if (!g.region.checked) return { kind: "checking", title: "Checking your region", line: "Live riding is not offered everywhere. One moment.", action: null, cta: null };
   if (g.region.blocked)
     return {

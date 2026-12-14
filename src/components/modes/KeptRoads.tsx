@@ -88,7 +88,7 @@ export function KeptRoads() {
   return (
     <section className="mt-4 border-2 border-steel bg-ink-soft p-3" data-testid="kept-roads">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="display text-[14px] font-black uppercase text-bone">Your Range Rider roads</h3>
+        <h3 className="display text-[14px] font-black uppercase text-bone">Your kept fee lanes</h3>
         <ExperimentalBadge />
       </div>
       <p className="mt-0.5 text-[12px] text-flat">Kept open after a ride. They earn fees while the price is on the road, and earn nothing off it.</p>

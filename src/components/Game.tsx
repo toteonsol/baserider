@@ -12,7 +12,6 @@
  * file only places screens.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import AppNav, { MobileTabs, type AppTab } from "./AppNav";
 import Logomark from "./brand/Logomark";
 import { TradeCockpit } from "./TradeCockpit";
@@ -24,28 +23,20 @@ import { ChallengeBanner } from "./ChallengeCard";
 import { CupHero, HowItWorks } from "./cup/CupHero";
 import { CupPanel } from "./cup/CupPanel";
 import { CrewPanel } from "./cup/CrewPanel";
-import { RideSetup } from "./cup/RideSetup";
 import { PointsSheet } from "./cup/PointsRules";
 import { YouScreen } from "./cup/YouScreen";
 import { useOpportunities } from "@/lib/useOpportunities";
 import { useLiveBridge } from "@/lib/ride/useLiveBridge";
 import { useWallet } from "@/lib/wallet/base";
 import { useRideFlow } from "@/lib/cup/useRideFlow";
-import { useQaRide } from "@/lib/cup/useQaRide";
 import { useIncomingLinks } from "@/lib/cup/useIncomingLinks";
 import { usd } from "@/lib/fmt";
-import { isStock } from "@/lib/base/config";
 import { CoinbaseWindowPanel } from "@/components/wallet/CoinbaseWindowPanel";
-import { ReadyScreen } from "@/components/ride/ReadyScreen";
-import { tickerOf } from "@/lib/usePools";
-import { useModeFlow } from "@/lib/modes/useModeFlow";
-import { ModesSection } from "./modes/ModesSection";
-import { ModeSetup } from "./modes/ModeSetup";
-import { ModeRide } from "./modes/ModeRide";
+import { useForkFlow } from "@/lib/forks/useForkFlow";
+import { ForksSection } from "./forks/ForksSection";
+import { ForkSetup } from "./forks/ForkSetup";
+import { ForkRide } from "./forks/ForkRide";
 import { ConvoyPreview } from "./modes/ConvoyPreview";
-
-// the world is heavy (three.js); load it only when a ride opens
-const ThreeRide = dynamic(() => import("./ThreeRide"), { ssr: false });
 
 type MoneyLens = "wallet" | "history";
 
@@ -55,11 +46,8 @@ export function Game() {
   const [from, setFrom] = useState<AppTab | null>(null);
   const [moneyLens, setMoneyLens] = useState<MoneyLens>("wallet");
   const [asset, setAsset] = useState<string>("TSLAc");
-  const [riding, setRiding] = useState(false);
-  const [qaRide, setQaRide] = useState(false);
   const [points, setPoints] = useState(false);
   const bridge = useLiveBridge(asset);
-  const qa = useQaRide(bridge.feed, bridge.rails, bridge.budgetUsd);
   const wallet = useWallet();
   const links = useIncomingLinks(setAsset);
   const crewRef = useRef<HTMLDivElement>(null);
@@ -80,112 +68,33 @@ export function Game() {
     [go],
   );
 
-  const onRoad = useCallback(
-    (isQa: boolean) => {
-      if (isQa) qa.start();
-      setQaRide(isQa);
-      setRiding(true);
-    },
-    [qa],
-  );
-  const flow = useRideFlow({ bridge, asset, setAsset, onRoad, onMoney: () => openMoney("wallet") });
-  const modes = useModeFlow(bridge.region);
+  // the ride setup's gate (region, sign in, funds) still reads from the live bridge; every ride is a fork ride
+  const flow = useRideFlow({ bridge, asset, setAsset, onRoad: () => {}, onMoney: () => openMoney("wallet") });
+  const forks = useForkFlow(bridge.region);
 
   // ⌘K / the rail's Ride button, from anywhere
   useEffect(() => {
-    const launch = () => flow.open();
+    const launch = () => forks.open(asset);
     window.addEventListener("rtn-quick-launch", launch);
     return () => window.removeEventListener("rtn-quick-launch", launch);
-  }, [flow]);
+  }, [forks, asset]);
 
-  const exitRide = () => {
-    // leaving the result without choosing keeps holding: the stock goes home, nothing is sold
-    const h = qaRide ? qa.hold : bridge.hold;
-    if (h && !h.busy) h.keep();
-    setRiding(false);
-    if (qaRide) qa.disarm();
-    setQaRide(false);
-    if (bridge.armed) void bridge.disarm();
-    // the result already showed this ride's trades; the logbook keeps the receipt
-    bridge.dismissReceipt();
-  };
-  const rideAgain = () => {
-    exitRide();
-    flow.open(asset);
-  };
   const toCrew = () => {
     go("home");
     setTimeout(() => crewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
 
-  /* ── an experimental mode ride owns the screen ── */
-  if (modes.riding) {
+  /* ── a fork ride owns the screen ── */
+  if (forks.riding) {
     return (
       <>
-        <ModeRide flow={modes} />
+        <ForkRide flow={forks} />
         <CoinbaseWindowPanel />
       </>
     );
   }
 
-  /* ── a ride is open: it owns the screen ── */
-  if (riding) {
-    const src = qaRide ? qa : bridge;
-    return (
-      <div className="fixed inset-0 z-[90] bg-ink">
-        <ThreeRide
-          onExit={exitRide}
-          setTargetRef={src.refs.setTargetRef}
-          flattenRef={src.refs.flattenRef}
-          crashRef={src.refs.crashRef}
-          realRef={src.refs.realRef}
-          armed={src.armed}
-          mode={qaRide ? "turbo" : bridge.mode === "passenger" ? "passenger" : "turbo"}
-          world="base"
-          challenge={links.challenge}
-          ride={{
-            state: src.state,
-            takePct: bridge.rails.takePct,
-            stopPct: bridge.rails.stopPct,
-            clipUsd: bridge.rails.clipUsd,
-            mid: qaRide ? qa.mid : bridge.feed.mid,
-            flow: bridge.feed.flow,
-            qa: qaRide,
-            account: qaRide ? { budget: bridge.budgetUsd, left: qa.state?.cashLeft ?? bridge.budgetUsd } : bridge.account,
-            close: qaRide ? null : bridge.close,
-            hold: qaRide ? qa.hold : bridge.hold,
-            onRideAgain: rideAgain,
-          }}
-        />
-        <CoinbaseWindowPanel />
-      </div>
-    );
-  }
-
-  /* ── approved: the Ready screen, then the countdown ── */
-  const readyView = flow.ready ? (
-    <ReadyScreen
-      info={{
-        ticker: tickerOf(flow.ready === "live" ? (bridge.approved?.stock ?? asset) : asset),
-        mid: bridge.feed.mid,
-        clipUsd: bridge.rails.clipUsd,
-        takePct: bridge.rails.takePct,
-        stopPct: bridge.rails.stopPct,
-        lossLimitUsd: bridge.rails.lossLimitUsd,
-        durationSec: bridge.rails.durationSec,
-        budget: flow.ready === "live" ? (bridge.approved?.budget ?? bridge.budgetUsd) : bridge.budgetUsd,
-        budgetUnits: flow.ready === "live" ? (bridge.approved?.grant.budget ?? null) : null,
-        asked: bridge.approved?.asked,
-        capped: flow.ready === "live" ? (bridge.approved?.grant.capped ?? null) : null,
-        endsAt: flow.ready === "live" ? (bridge.approved?.grant.endsAt ?? null) : null,
-        qa: flow.ready === "qa",
-      }}
-      onStart={flow.startRide}
-      onCancel={flow.cancelReady}
-    />
-  ) : null;
-
-  const openRide = (s?: string) => (bridge.armed ? setRiding(true) : flow.open(s));
+  const openRide = (s?: string) => forks.open(s ?? asset);
 
   return (
     <div className="min-h-[100dvh] lg:pl-[232px]">
@@ -220,11 +129,6 @@ export function Game() {
       </div>
       <RadioToasts onRide={(a) => openRide(a)} />
 
-      {bridge.armed && (
-        <button onClick={() => setRiding(true)} className="display sticky top-0 z-40 flex w-full items-center justify-center gap-2 border-b-2 border-[#0052FF] bg-ink/95 py-2 text-[11px] font-bold uppercase tracking-wide text-bone backdrop-blur">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-[#4d8bff]" /> live on Base · {asset.replace(/c$/, "")} · back to your ride
-        </button>
-      )}
 
       <main className="pb-28 lg:pb-10">
         {from && from !== tab && tab === "money" && (
@@ -252,7 +156,7 @@ export function Game() {
               <CupHero gate={flow.gate} onRide={() => openRide()} onRideStock={(s) => openRide(s)} onPoints={() => setPoints(true)} />
               <CupPanel onPoints={() => setPoints(true)} onRide={() => openRide()} />
               <HowItWorks connected={wallet.canRide} onConnect={() => void wallet.signIn()} onRide={() => openRide()} onCrew={toCrew} />
-              <ModesSection onOpen={(m) => (bridge.armed ? setRiding(true) : modes.open(m, isStock(asset) ? asset : undefined))} />
+              <ForksSection onRide={() => openRide()} onConvoy={() => forks.setConvoy(true)} />
               <div ref={crewRef} className="scroll-mt-4">
                 <CrewPanel onRide={() => openRide()} />
               </div>
@@ -294,10 +198,8 @@ export function Game() {
 
       <MobileTabs tab={tab} onHome={() => go("home")} onTrade={() => go("trade")} onMoney={() => openMoney("wallet")} onYou={() => go("you")} />
 
-      {flow.sheet && <RideSetup flow={flow} bridge={bridge} challenge={links.challenge} onTrade={() => { flow.close(); go("trade"); }} onMoney={() => { flow.close(); openMoney("wallet"); }} />}
-      {readyView}
-      {modes.sheet && modes.sheet !== "convoy" && <ModeSetup flow={modes} onMoney={() => { modes.setSheet(null); openMoney("wallet"); }} />}
-      {modes.sheet === "convoy" && <ConvoyPreview onClose={() => modes.setSheet(null)} />}
+      {forks.sheet && <ForkSetup flow={forks} onMoney={() => { forks.setSheet(false); openMoney("wallet"); }} />}
+      {forks.convoy && <ConvoyPreview onClose={() => forks.setConvoy(false)} />}
       <CoinbaseWindowPanel />
       {points && <PointsSheet onClose={() => setPoints(false)} />}
       {bridge.receipt && !bridge.armed && <ReceiptSheet receipt={bridge.receipt} onClose={bridge.dismissReceipt} />}

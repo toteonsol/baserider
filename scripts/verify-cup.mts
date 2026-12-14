@@ -227,7 +227,7 @@ check("unknown smallest buy does not block", rideGate(gi({ clipUsd: 1, minBuy: n
 check("armed is live", rideGate(gi({ armed: true })).kind === "live");
 const noDash = (x: string) => !/[\u2013\u2014]/.test(x);
 check("gate copy has no em or en dashes", [gi({}), gi({ kind: "injected" }), gi({ owner: null, kind: null }), gi({ usdc: 1 }), gi({ rideEth: 0, eth: 0 }), gi({ clipUsd: 1, minBuy: 5 })].every((x) => noDash(rideGate(x).title + rideGate(x).line)));
-check("the no-popups line", NO_POPUPS_LINE === "Sign in once, set a budget, then ride with no popups. Your lane trades within that budget.");
+check("the no-popups line", NO_POPUPS_LINE === "Sign in once, set a budget, then ride with no popups. Every fork trades within that budget.");
 
 /* ── the ride budget ── */
 check("defaults: buy $2, budget $10", DEFAULT_CLIP_USD === 2 && DEFAULT_BUDGET_USD === 10 && DEFAULT_RAILS.clipUsd === 2);
